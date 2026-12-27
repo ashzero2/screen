@@ -151,6 +151,7 @@ class RulesTest {
     @Test fun overnightModeBelongsToTheDayItStarts() {
         assertEquals(at(26, 6).local, sleep.endOfRunAt(at(25, 23).local))
         assertEquals(at(26, 6).local, sleep.endOfRunAt(at(26, 5, 59).local))
+        assertEquals(at(25, 22).local to at(26, 6).local, sleep.runAt(at(26, 5, 59).local))
         assertNull(sleep.endOfRunAt(at(26, 6).local))
         assertNull(sleep.endOfRunAt(at(26, 23).local))
         assertNull(sleep.endOfRunAt(at(25, 5).local))

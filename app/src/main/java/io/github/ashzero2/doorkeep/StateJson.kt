@@ -40,6 +40,8 @@ fun State.toJson(): JSONObject = JSONObject().apply {
     put("spent", JSONObject(spent))
     put("wait", wait)
     put("warn", warn)
+    put("name", name)
+    put("reason", reason)
     put("passes", JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
 }
 
@@ -68,10 +70,12 @@ fun JSONObject.toState(): State {
         spent = optJSONObject("spent")?.let { o -> o.toMap(o::getLong) }.orEmpty(),
         wait = optInt("wait", 5),
         warn = optInt("warn", 2),
+        name = optString("name"),
+        reason = optString("reason"),
     )
 }
 
-/** Only the limits and modes in force. Today's counts stay on the phone. */
+/** Only the limits and modes in force. Today's counts and the user's name and reason stay on the phone. */
 fun State.toBackup(now: Now): String =
     State(limits = limitsOn(now.local.toLocalDate()), modes = modesAt(now.local), wait = wait, warn = warn).toJson().put("backup", "doorkeep").toString(2)
 

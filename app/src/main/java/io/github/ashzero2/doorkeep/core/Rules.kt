@@ -39,11 +39,15 @@ data class Mode(
     val days: Set<DayOfWeek>, val start: LocalTime, val end: LocalTime,
 ) {
     /** When the scheduled run that includes [t] ends, or null if the mode is off then. */
-    fun endOfRunAt(t: LocalDateTime): LocalDateTime? {
+    fun endOfRunAt(t: LocalDateTime): LocalDateTime? = runAt(t)?.second
+
+    /** The start and end of the scheduled run that includes [t], or null if the mode is off then. */
+    fun runAt(t: LocalDateTime): Pair<LocalDateTime, LocalDateTime>? {
         val today = t.toLocalDate()
         return listOf(today, today.minusDays(1)).filter { it.dayOfWeek in days }.firstNotNullOfOrNull { day ->
+            val starts = day.atTime(start)
             val ends = (if (end > start) day else day.plusDays(1)).atTime(end)
-            ends.takeIf { t >= day.atTime(start) && t < ends }
+            (starts to ends).takeIf { t >= starts && t < ends }
         }
     }
 }
@@ -54,8 +58,8 @@ data class LaterMode(val from: LocalDateTime, val mode: Mode?)
 /** Closed by hand until a set time. [mode] is 0 for Block now. The apps are fixed at the start, so later edits can't free them. */
 data class Timed(val mode: Int, val name: String, val apps: Set<String>, val until: Deadline)
 
-/** Something that keeps [apps] closed right now. [mode] is 0 for Block now. */
-data class Closure(val mode: Int, val name: String, val apps: Set<String>, val until: LocalDateTime)
+/** Something that keeps [apps] closed right now. [mode] is 0 for Block now. [from] is only known for a scheduled run. */
+data class Closure(val mode: Int, val name: String, val apps: Set<String>, val until: LocalDateTime, val from: LocalDateTime? = null)
 
 const val PASSES_A_DAY = 2
 const val PASS_MINUTES = 5
@@ -84,6 +88,9 @@ data class State(
     val wait: Int = 5,
     /** Minutes before the end of a session to send a notice. 0 sends none. */
     val warn: Int = 2,
+    /** What to call the user, and what they want their time for. Either may be empty. */
+    val name: String = "",
+    val reason: String = "",
 ) {
     /** The limits in force today, with every change that has come due. */
     fun limitsOn(today: LocalDate): Map<String, Limit> {
@@ -102,7 +109,7 @@ data class State(
     fun closures(now: Now): List<Closure> =
         timed.filter { it.until.remaining(now) > 0 }
             .map { Closure(it.mode, it.name, it.apps, now.local.plusNanos(it.until.remaining(now) * 1_000_000)) } +
-            modesAt(now.local).values.mapNotNull { m -> m.endOfRunAt(now.local)?.let { Closure(m.id, m.name, m.apps, it) } }
+            modesAt(now.local).values.mapNotNull { m -> m.runAt(now.local)?.let { (from, to) -> Closure(m.id, m.name, m.apps, to, from) } }
 
     fun passesLeft(now: Now) = PASSES_A_DAY - (if (opensDay == now.local.toLocalDate()) passesUsed else 0)
 

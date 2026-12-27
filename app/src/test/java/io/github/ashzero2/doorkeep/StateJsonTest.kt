@@ -11,6 +11,16 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 class StateJsonTest {
+    @Test fun aBackupLeavesOutNameAndReason() {
+        val text = State(name = "Sam", reason = "Sleep").toBackup(Now(0, 0, 1, LocalDateTime.of(2026, 12, 27, 9, 0)))
+        assertEquals("" to "", readBackup(text, emptySet()).run { name to reason })
+    }
+
+    @Test fun restoringKeepsNameAndReason() {
+        val now = Now(0, 0, 1, LocalDateTime.of(2026, 12, 27, 9, 0))
+        assertEquals("Sam" to "Sleep", restore(State(), State(name = "Sam", reason = "Sleep"), now).run { name to reason })
+    }
+
     private fun roundTrip(s: State) = JSONObject(s.toJson().toString()).toState()
 
     private val sleep = Mode(4, "Sleep", setOf("a", "b"), setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY), LocalTime.of(22, 30), LocalTime.of(6, 0))
@@ -33,6 +43,8 @@ class StateJsonTest {
             spent = mapOf("a" to 90_000L),
             wait = WAIT_GROWS,
             warn = 5,
+            name = "Sam",
+            reason = "Sleep",
             passes = mapOf("b" to Deadline(4, 5, 6)),
         )
         assertEquals(full, roundTrip(full))
