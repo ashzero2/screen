@@ -91,6 +91,10 @@ data class State(
     /** What to call the user, and what they want their time for. Either may be empty. */
     val name: String = "",
     val reason: String = "",
+    /** Take the colours from the phone's wallpaper instead of the app's purple. */
+    val wallpaper: Boolean = false,
+    /** The user says they have changed the phone maker's own battery setting, which apps can't read. */
+    val makerBattery: Boolean = false,
 ) {
     /** The limits in force today, with every change that has come due. */
     fun limitsOn(today: LocalDate): Map<String, Limit> {

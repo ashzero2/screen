@@ -36,7 +36,8 @@ emulator so far.
   until it ends. Block now and started modes can't be cut short.
 - Two emergency passes a day each open one closed app for five minutes.
 - Rules and today's counts are saved in one JSON file on the phone (`Store`, `StateJson`).
-- Colours live in `res/values/colors.xml` and `values-night`. The app and the block screen share them.
+- Colours live in `res/values/colors.xml` and `values-night`. The app and the block screen both read them through
+  `tint()`, which swaps in the wallpaper's colours when that is switched on.
 
 ## Build it
 
@@ -96,5 +97,6 @@ Doorkeep is free software under the [GNU General Public License, version 3](LICE
 - The owl and app icon are drawn by [ashzero2](https://github.com/ashzero2) for this project
 - [Familjen Grotesk](https://github.com/Familjen-Sthlm/Familjen-Grotesk) and
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), SIL Open Font Licence
+- Icons: [Material Symbols](https://github.com/google/material-design-icons) by Google, Apache License 2.0
 
 The font and library licences are in `art/`, and the app shows them under Settings.

@@ -45,6 +45,8 @@ class StateJsonTest {
             warn = 5,
             name = "Sam",
             reason = "Sleep",
+            wallpaper = true,
+            makerBattery = true,
             passes = mapOf("b" to Deadline(4, 5, 6)),
         )
         assertEquals(full, roundTrip(full))

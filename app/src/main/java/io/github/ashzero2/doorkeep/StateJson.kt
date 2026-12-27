@@ -42,6 +42,8 @@ fun State.toJson(): JSONObject = JSONObject().apply {
     put("warn", warn)
     put("name", name)
     put("reason", reason)
+    put("wallpaper", wallpaper)
+    put("makerBattery", makerBattery)
     put("passes", JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
 }
 
@@ -72,6 +74,8 @@ fun JSONObject.toState(): State {
         warn = optInt("warn", 2),
         name = optString("name"),
         reason = optString("reason"),
+        wallpaper = optBoolean("wallpaper"),
+        makerBattery = optBoolean("makerBattery"),
     )
 }
 
