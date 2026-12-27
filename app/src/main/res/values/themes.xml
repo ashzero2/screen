@@ -1,10 +1,10 @@
 <resources>
-    <style name="Screen" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Doorkeep" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@color/ground</item>
     </style>
-    <style name="Screen.Block">
+    <style name="Doorkeep.Block">
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:statusBarColor">@color/ground</item>
         <item name="android:navigationBarColor">@color/ground</item>

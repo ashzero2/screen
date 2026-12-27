@@ -1,0 +1,22 @@
+Doorkeep is a free screen-time blocker. It puts a door in front of the apps you open without meaning to, and an owl asks before it lets you in.
+
+<b>What it does</b>
+* Daily limits: choose how many times a day an app opens, and for how long each time.
+* Modes: close a set of apps on a schedule, for work, study, prayer or sleep.
+* Block now: close apps for a while, with no way to cut it short.
+* Emergency passes: two a day, five minutes each.
+* Usage: see your time in each app today, and how often you turned back.
+* Backup: save your limits and modes as a file.
+
+A stricter limit starts at once. If you have already opened the app today, a looser one waits until tomorrow, so a weak moment can't undo your plan.
+
+<b>Private by design</b>
+There is no account, no ads and no tracking. The app has no internet permission, so nothing can leave your phone. It does not use the Accessibility permission.
+
+<b>What it asks for</b>
+* Usage access, to see which app is open.
+* Display over other apps, to show the door.
+* Notifications and running in the background, both optional, to keep blocking alive and tell you if it stops.
+
+<b>Good to know</b>
+Some phones shut down background apps to save battery. Doorkeep starts itself again and tells you when blocking was off. It can't stop you from uninstalling it or turning its permissions off.

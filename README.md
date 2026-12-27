@@ -1,10 +1,10 @@
-# Screen
+# Doorkeep
 
 A free screen-time blocker for Android. It puts a door in front of the apps you open without
 meaning to, and an owl asks before it lets you in. No account, no ads, no tracking, and no internet
 permission.
 
-"Screen" is a working name. The app is early: every screen is built, but it has only run on an
+The app is early: every screen is built, but it has only run on an
 emulator so far.
 
 ## Progress
@@ -15,7 +15,7 @@ emulator so far.
 - [x] 4. Modes with schedules, Block now and emergency passes
 - [ ] 5. Reliability (works on the emulator, still to be tested on real phones)
 - [x] 6. Usage, settings, backup, dark mode and large text
-- [ ] 7. Release
+- [ ] 7. Release (0.1.0 is ready, not published until it has run on a real phone)
 
 ## How it works
 
@@ -44,7 +44,7 @@ You need Java 21 and the Android 37.1 SDK. Connect a phone with USB debugging on
 ./gradlew installDebug
 ```
 
-Open **Screen** and follow the setup. The debug build also adds a second icon, **Screen controls**,
+Open **Doorkeep** and follow the setup. The debug build also adds a second icon, **Doorkeep controls**,
 for testing.
 
 Run the checks:
@@ -59,6 +59,21 @@ Measure how fast apps are covered on a connected phone. This replaces the rules 
 tools/measure.sh 200
 ```
 
+## Release it
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+2. Run `./gradlew assembleRelease`. The build reads the signing key from `~/.doorkeep/signing.properties`,
+   or from the file named in `DOORKEEP_SIGNING`. It has two lines, `storeFile=` and `password=`. Without it
+   the APK is left unsigned.
+3. Tag the commit `v` plus the version name, then attach the APK to a GitHub release.
+
+Official builds are signed with this certificate (SHA-256):
+
+```text
+5af45c99cc2b8527335d93c0536b6e3b1c22d3e75e99b8b39d8807b836bb0f7c
+```
+
 ## Known limits
 
 - After a restart, Android wakes apps in turn, so blocking can start several seconds after the home
@@ -69,6 +84,10 @@ tools/measure.sh 200
 - Sessions count real time from the moment you tap Open, including time spent in other apps.
 - Daily limits follow the phone's date, so changing the date resets them and the
   emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not.
+
+## Licence
+
+Doorkeep is free software under the [GNU General Public License, version 3](LICENSE).
 
 ## Credits
 

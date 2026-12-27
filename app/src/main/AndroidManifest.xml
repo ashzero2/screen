@@ -25,7 +25,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Screen">
+        android:theme="@style/Doorkeep">
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -40,7 +40,7 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:taskAffinity=""
-            android:theme="@style/Screen.Block" />
+            android:theme="@style/Doorkeep.Block" />
 
         <service
             android:name=".BlockerService"

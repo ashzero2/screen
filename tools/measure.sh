@@ -5,7 +5,7 @@
 # Needs the debug build installed with usage access and overlay permission granted.
 # This replaces the rules currently set in the app.
 set -e
-N=${1:-30}; P=io.github.ashzero2.screen; OUT=$(mktemp)
+N=${1:-30}; P=io.github.ashzero2.doorkeep; OUT=$(mktemp)
 APPS=${APPS:-"com.google.android.deskclock com.google.android.documentsui com.android.camera2 com.google.android.apps.messaging"}
 adb shell am broadcast -n $P/.TestReceiver --es apps "$(echo $APPS | tr ' ' ,)" --ei opens 3 --ei minutes 1 >/dev/null
 FROM=$(adb shell run-as $P cat files/events.log | wc -l)

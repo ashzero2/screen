@@ -1,6 +1,6 @@
 <resources>
     <!-- Working name. The final one is chosen before release. -->
-    <string name="app_name">Screen</string>
+    <string name="app_name">Doorkeep</string>
     <string name="usage_title">Let us see which app is open</string>
     <string name="usage_body">That’s how we know when a limited app opens. We can’t see messages, photos or anything you type.</string>
     <string name="overlay_title">Let us show the door</string>
@@ -299,9 +299,11 @@
     <string name="backup_restored">Backup restored.</string>
     <string name="backup_restored_waiting">Backup restored. Changes that loosen something you’re using today start later.</string>
     <string name="source">Source code</string>
-    <string name="source_body">Free and open source</string>
+    <string name="source_body">Free and open source, version %s</string>
     <string name="licences">Licences</string>
-    <string name="licences_body">Including the owl, by Microsoft</string>
+    <string name="licences_body">GPL-3.0, and the owl by Microsoft</string>
+    <string name="licences_intro">Doorkeep is free software. You may use, study, share and change it under the GNU General Public License, version 3. It comes with no warranty.</string>
+    <string name="licence_gpl">Doorkeep, GNU GPL version 3</string>
     <string name="licence_owl">Owl</string>
     <string name="licence_headings">Familjen Grotesk, the heading font</string>
     <string name="licence_body">Atkinson Hyperlegible Next, the text font</string>

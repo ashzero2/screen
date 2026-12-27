@@ -1,0 +1,88 @@
+package io.github.ashzero2.doorkeep
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.AtomicFile
+import io.github.ashzero2.doorkeep.core.*
+import org.json.JSONObject
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.time.LocalDateTime
+
+fun now(context: Context) = Now(
+    wall = System.currentTimeMillis(),
+    elapsed = SystemClock.elapsedRealtime(),
+    boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0),
+    local = LocalDateTime.now(),
+)
+
+/** The rules and today's progress. One JSON file, written on every change. */
+object Store {
+    @Volatile private var cached: State? = null
+
+    fun state(context: Context): State = cached ?: synchronized(this) {
+        cached ?: read(context).also { cached = it }
+    }
+
+    fun update(context: Context, change: (State) -> State) = synchronized(this) {
+        val next = change(state(context))
+        val file = file(context)
+        val out = file.startWrite()
+        try {
+            out.write(next.toJson().toString().toByteArray())
+            file.finishWrite(out)
+        } catch (e: IOException) {
+            file.failWrite(out)
+            EventLog.add(context, "SAVE FAILED ${e.message}")
+        }
+        cached = next
+    }
+
+    /** The user chose to open [pkg]: spend one open and start its session. */
+    fun open(context: Context, pkg: String) {
+        update(context) { openApp(pkg, it, now(context)) }
+        EventLog.add(context, "OPENED $pkg")
+    }
+
+    /** The user spent an emergency pass on [pkg]. */
+    fun pass(context: Context, pkg: String) {
+        update(context) { usePass(pkg, it, now(context)) }
+        EventLog.add(context, "PASS $pkg")
+    }
+
+    /** Small facts about the service, not the user's rules. */
+    fun prefs(context: Context) = context.getSharedPreferences("service", Context.MODE_PRIVATE)!!
+
+    // AtomicFile keeps the previous version if the phone dies during a write.
+    private fun file(context: Context) = AtomicFile(File(context.filesDir, "state.json"))
+
+    private fun read(context: Context): State {
+        val text = try {
+            file(context).readFully().decodeToString()
+        } catch (_: FileNotFoundException) {
+            return State()
+        }
+        return try {
+            JSONObject(text).toState()
+        } catch (e: Exception) {
+            // Crashing here would stop all blocking, so start clean and keep the unreadable file.
+            File(context.filesDir, "state.unreadable.json").writeText(text)
+            EventLog.add(context, "STATE UNREADABLE ${e.message}")
+            State()
+        }
+    }
+}
+
+/** What the blocker did, kept on the phone. */
+object EventLog {
+    private fun file(context: Context) = File(context.filesDir, "events.log")
+
+    @Synchronized fun add(context: Context, line: String) {
+        file(context).apply { if (length() > 2_000_000) delete() }.appendText("${LocalDateTime.now()} $line\n")
+    }
+
+    @Synchronized fun tail(context: Context, count: Int): List<String> =
+        file(context).takeIf { it.exists() }?.readLines()?.takeLast(count).orEmpty()
+}

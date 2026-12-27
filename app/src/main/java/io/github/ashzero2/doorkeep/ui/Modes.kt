@@ -1,0 +1,240 @@
+package io.github.ashzero2.doorkeep.ui
+
+import android.icu.text.ListFormatter
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.ashzero2.doorkeep.R
+import io.github.ashzero2.doorkeep.clock
+import io.github.ashzero2.doorkeep.core.*
+import io.github.ashzero2.doorkeep.core.State
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.TextStyle as DayStyle
+
+private val WEEKDAYS = DayOfWeek.entries.take(5).toSet()
+private val EVERY_DAY = DayOfWeek.entries.toSet()
+
+/** Modes made by the user start after the four suggested ones. */
+const val FIRST_OWN_MODE = 5
+
+/** Good starting points. They close nothing until the user chooses apps and saves. */
+@Composable
+fun suggestedModes() = listOf(
+    Mode(1, stringResource(R.string.mode_work), emptySet(), WEEKDAYS, LocalTime.of(9, 0), LocalTime.of(17, 30)),
+    Mode(2, stringResource(R.string.mode_study), emptySet(), emptySet(), LocalTime.of(16, 0), LocalTime.of(18, 0)),
+    Mode(3, stringResource(R.string.mode_prayer), emptySet(), EVERY_DAY, LocalTime.of(6, 0), LocalTime.of(6, 30)),
+    Mode(4, stringResource(R.string.mode_sleep), emptySet(), EVERY_DAY, LocalTime.of(22, 30), LocalTime.of(6, 0)),
+)
+
+/** With a hard space, so "10:30 PM" stays on one line. */
+@Composable
+private fun time(t: LocalTime) = clock(LocalContext.current, LocalDate.now().atTime(t)).replace(Regex("\\s|\u202F"), "\u00A0")
+
+@Composable
+private fun locale() = LocalConfiguration.current.locales[0]
+
+@Composable
+private fun daysLabel(days: Set<DayOfWeek>) = when (days) {
+    EVERY_DAY -> stringResource(R.string.days_all)
+    WEEKDAYS -> stringResource(R.string.days_weekdays)
+    EVERY_DAY - WEEKDAYS -> stringResource(R.string.days_weekends)
+    else -> locale().let { l -> days.sorted().joinToString(", ") { it.getDisplayName(DayStyle.SHORT, l) } }
+}
+
+@Composable
+fun ModesScreen(state: State, now: Now, edit: (Int) -> Unit, nav: @Composable () -> Unit) {
+    val saved = state.modesAt(now.local)
+    val on = state.closures(now).groupBy { it.mode }.mapValues { (_, c) -> c.maxOf { it.until } }
+    val tiles = suggestedModes().map { saved[it.id] ?: it } + saved.values.filter { it.id >= FIRST_OWN_MODE }.sortedBy { it.id }
+    Page(nav = nav, bottom = { LineButton(stringResource(R.string.mode_add)) { edit(0) } }) {
+        Title(stringResource(R.string.modes), Modifier.padding(top = 16.dp))
+        Soft(stringResource(R.string.modes_body), Modifier.padding(top = 8.dp, bottom = 16.dp))
+        val columns = if (LocalConfiguration.current.fontScale > 1.4f) 1 else 2
+        tiles.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(22.dp)) {
+                row.forEach { mode ->
+                    val until = on[mode.id]
+                    Column(Modifier.weight(1f).clickable(role = Role.Button) { edit(mode.id) }.padding(vertical = 12.dp)) {
+                        Image(painterResource(if (until != null) R.drawable.ic_door_closed else R.drawable.ic_door_open), null, Modifier.size(56.dp, 73.dp))
+                        Text(mode.name, Modifier.padding(top = 10.dp, bottom = 4.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
+                        Soft(when {
+                            until != null -> stringResource(R.string.mode_on_until, clock(LocalContext.current, until))
+                            mode.id !in saved -> stringResource(R.string.mode_not_set)
+                            mode.days.isEmpty() -> stringResource(R.string.mode_by_hand)
+                            else -> stringResource(R.string.mode_when, daysLabel(mode.days).replaceFirstChar(Char::uppercase), time(mode.start), time(mode.end))
+                        }, style = MaterialTheme.typography.bodySmall)
+                        if (mode.id in saved) Soft(pluralStringResource(R.plurals.mode_closes, mode.apps.size, mode.apps.size), style = MaterialTheme.typography.bodySmall)
+                        state.laterModes[mode.id]?.takeIf { it.from > now.local }?.let {
+                            Soft(stringResource(if (it.mode == null) R.string.mode_ends_at else R.string.mode_changes_at, clock(LocalContext.current, it.from)),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/**
+ * A mode as one sentence whose underlined words can be changed. [saved] is null while the mode is new.
+ * The main button saves a change, or starts the mode when there is nothing to save.
+ */
+@Composable
+fun ModeScreen(
+    draft: Mode, saved: Mode?, state: State, now: Now, back: () -> Unit, change: (Mode) -> Unit,
+    chooseApps: () -> Unit, save: () -> Unit, start: () -> Unit, remove: () -> Unit,
+) {
+    var asking by rememberSaveable { mutableStateOf("") }
+    val waits = if (saved != null && draft != saved) modeWaitsUntil(draft.id, draft, state, now) else null
+    val removalWaits = modeWaitsUntil(draft.id, null, state, now)
+    Page(back, bottom = {
+        if (waits != null) Soft(stringResource(R.string.mode_waits, saved!!.name, clock(LocalContext.current, waits)), Modifier.fillMaxWidth())
+        when {
+            draft.apps.isEmpty() -> MainButton(stringResource(R.string.mode_choose_apps), chooseApps)
+            draft.name.isBlank() -> Soft(stringResource(R.string.mode_needs_name), Modifier.fillMaxWidth())
+            draft != saved -> MainButton(stringResource(R.string.save), save)
+            state.closures(now).none { it.mode == draft.id } -> MainButton(stringResource(R.string.mode_start), start)
+        }
+        if (saved != null) QuietButton(if (removalWaits == null) stringResource(R.string.mode_remove)
+            else stringResource(R.string.mode_remove_at, clock(LocalContext.current, removalWaits)), onClick = remove)
+    }) {
+        if (draft.id < FIRST_OWN_MODE) Title(draft.name)
+        else {
+            Title(stringResource(if (saved == null) R.string.mode_new else R.string.mode_edit))
+            OutlinedTextField(draft.name, { change(draft.copy(name = it.take(20))) }, Modifier.fillMaxWidth().padding(top = 16.dp),
+                singleLine = true, label = { Text(stringResource(R.string.mode_name)) }, shape = RoundedCornerShape(18.dp),
+                textStyle = MaterialTheme.typography.bodyLarge, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colorResource(R.color.field), unfocusedContainerColor = colorResource(R.color.field)))
+        }
+        val apps = (if (draft.apps.isEmpty()) stringResource(R.string.mode_which_apps)
+            else pluralStringResource(R.plurals.mode_apps, draft.apps.size, draft.apps.size)) to chooseApps
+        if (draft.days.isEmpty()) Sentence(stringResource(R.string.mode_sentence_by_hand), stringResource(R.string.mode_when_started) to { asking = "days" }, apps)
+        else Sentence(stringResource(R.string.mode_sentence), daysLabel(draft.days).replaceFirstChar(Char::uppercase) to { asking = "days" },
+            time(draft.start) to { asking = "start" }, time(draft.end) to { asking = "end" }, apps)
+        if (draft.days.isNotEmpty() && draft.end <= draft.start) Soft(stringResource(R.string.mode_next_day), Modifier.padding(top = 12.dp))
+    }
+    when (asking) {
+        "days" -> DaysDialog(draft.days, { asking = "" }) { change(draft.copy(days = it)); asking = "" }
+        "start" -> TimeDialog(stringResource(R.string.mode_from), draft.start, { asking = "" }) { change(draft.copy(start = it)); asking = "" }
+        "end" -> TimeDialog(stringResource(R.string.mode_to), draft.end, { asking = "" }) { change(draft.copy(end = it)); asking = "" }
+    }
+}
+
+/** Fills %1$s, %2$s… in [template] with tappable words, underlined in yellow. */
+@Composable
+private fun Sentence(template: String, vararg words: Pair<String, () -> Unit>) {
+    val text = buildAnnotatedString {
+        var from = 0
+        for (m in Regex("%(\\d)\\\$s").findAll(template)) {
+            append(template.substring(from, m.range.first))
+            val (word, tap) = words[m.groupValues[1].toInt() - 1]
+            withLink(LinkAnnotation.Clickable(m.value, TextLinkStyles(SpanStyle(fontWeight = FontWeight(600)))) { tap() }) { append(word) }
+            from = m.range.last + 1
+        }
+        append(template.substring(from))
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val yellow = colorResource(R.color.open)
+    Text(text, Modifier.padding(top = 20.dp).drawBehind {
+        val l = layout ?: return@drawBehind
+        for (link in text.getLinkAnnotations(0, text.length)) if (link.end <= l.layoutInput.text.length)
+            for (i in l.getLineForOffset(link.start)..l.getLineForOffset(link.end - 1)) {
+                val a = l.getHorizontalPosition(maxOf(link.start, l.getLineStart(i)), true)
+                val last = minOf(link.end, l.getLineEnd(i, visibleEnd = true)) - 1
+                drawRect(yellow, Offset(a, l.getLineBaseline(i) + 5.dp.toPx()), Size(l.getBoundingBox(last).right - a, 4.dp.toPx()))
+            }
+    }, MaterialTheme.colorScheme.onBackground, onTextLayout = { layout = it },
+        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 31.sp, lineHeight = 48.sp, fontWeight = FontWeight(500)))
+}
+
+@Composable
+private fun DaysDialog(days: Set<DayOfWeek>, close: () -> Unit, done: (Set<DayOfWeek>) -> Unit) {
+    var picked by remember { mutableStateOf(days) }
+    Ask(stringResource(R.string.days_title), close, { done(picked) }) {
+        DayOfWeek.entries.forEach { day ->
+            Row(Modifier.fillMaxWidth().toggleable(day in picked, role = Role.Checkbox) { picked = if (it) picked + day else picked - day }.heightIn(min = 48.dp),
+                Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Checkbox(day in picked, null)
+                Text(day.getDisplayName(DayStyle.FULL, locale()), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        Text(stringResource(R.string.days_none), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(title: String, time: LocalTime, close: () -> Unit, done: (LocalTime) -> Unit) {
+    val picker = rememberTimePickerState(time.hour, time.minute, android.text.format.DateFormat.is24HourFormat(LocalContext.current))
+    // The clock face needs room; on short screens typing the time fits better.
+    Ask(title, close, { done(LocalTime.of(picker.hour, picker.minute)) }) {
+        if (LocalConfiguration.current.screenHeightDp >= 600) TimePicker(picker) else TimeInput(picker)
+    }
+}
+
+@Composable
+fun Ask(title: String, close: () -> Unit, done: () -> Unit, confirm: Int = R.string.done, content: @Composable ColumnScope.() -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+    text = { Column(Modifier.fillMaxWidth().scrollable(), horizontalAlignment = Alignment.CenterHorizontally, content = content) },
+    confirmButton = { QuietButton(stringResource(confirm), onClick = done) },
+    dismissButton = { QuietButton(stringResource(R.string.cancel), onClick = close) },
+    containerColor = MaterialTheme.colorScheme.background,
+)
+
+/** Asks for how long to close apps. [mode] is null for Block now. */
+@Composable
+fun CloseFor(mode: Mode?, names: List<String>, passes: Int, back: () -> Unit, start: (Int) -> Unit) {
+    var minutes by rememberSaveable { mutableIntStateOf(30) }
+    Page(back, bottom = {
+        Soft(if (passes > 0) pluralStringResource(R.plurals.close_no_way_back, passes, passes) else stringResource(R.string.close_no_passes), Modifier.fillMaxWidth())
+        MainButton(stringResource(R.string.close_start)) { start(minutes) }
+    }) {
+        Title(if (mode == null) stringResource(R.string.close_title) else stringResource(R.string.close_title_mode, mode.name),
+            style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
+        val more = names.size - 3
+        Soft(when {
+            more > 0 -> pluralStringResource(R.plurals.close_apps_more, more, names.take(3).joinToString(", "), more)
+            else -> stringResource(R.string.close_apps, ListFormatter.getInstance().format(names))
+        }, Modifier.padding(top = 12.dp, bottom = 12.dp))
+        Column(Modifier.selectableGroup()) {
+            listOf(15, 30, 60, 120).forEach { m ->
+                Row(Modifier.fillMaxWidth().selectable(m == minutes, role = Role.RadioButton) { minutes = m }.heightIn(min = 60.dp),
+                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    RadioButton(m == minutes, null)
+                    Text(if (m < 60) pluralStringResource(R.plurals.minutes, m, m) else pluralStringResource(R.plurals.hours, m / 60, m / 60),
+                        color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
+}
