@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <intent>
@@ -43,6 +44,7 @@
 
         <service
             android:name=".BlockerService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -50,8 +52,16 @@
                 android:value="Watches which app is open so it can enforce limits the user has set on distracting apps." />
         </service>
 
-        <receiver android:name=".StartReceiver" android:exported="false">
-            <intent-filter>
+        <service
+            android:name=".WatchdogJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- The locked signal comes before BOOT_COMPLETED. Android wakes apps in turn, and before Android 16 the
+             priority moves this one up the queue. -->
+        <receiver android:name=".StartReceiver" android:directBootAware="true" android:exported="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>

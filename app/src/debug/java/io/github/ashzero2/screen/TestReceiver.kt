@@ -10,6 +10,10 @@ import java.time.LocalTime
 /** Lets the measuring script set rules over adb. Debug builds only. */
 class TestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra("stop", false)) {
+            context.stopService(Intent(context, BlockerService::class.java))
+            return
+        }
         val opens = intent.getIntExtra("opens", 10)
         val minutes = intent.getIntExtra("minutes", 1)
         val block = intent.getIntExtra("blockSeconds", 0)

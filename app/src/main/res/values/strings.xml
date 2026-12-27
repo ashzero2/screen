@@ -218,4 +218,23 @@
         <item quantity="one">%d hour</item>
         <item quantity="other">%d hours</item>
     </plurals>
+
+    <string name="status">Blocking status</string>
+    <string name="status_on">Blocking is on</string>
+    <string name="alerts">When blocking stops</string>
+    <string name="alert_usage_body">Usage access is off, so your apps are open. Tap to turn it back on. Your limits are saved.</string>
+    <string name="alert_overlay_body">Display over other apps is off, so your apps are open. Tap to turn it back on. Your limits are saved.</string>
+    <string name="alert_stopped">Blocking has stopped</string>
+    <string name="alert_stopped_body">Your phone shut it down. Tap to start it again.</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="note_stopped">Blocking was off for %1$s</string>
+    <string name="note_stopped_body">It stopped on %1$s. Letting it run in the background makes that less likely.</string>
+    <string name="note_stopped_body_phone">It stopped on %1$s. Some phones shut apps down anyway. This website has the steps for yours.</string>
+    <string name="note_phone_steps">Open dontkillmyapp.com</string>
+    <string name="note_background">Keep blocking running</string>
+    <string name="note_background_body">Your phone may stop it to save battery. Let it run in the background.</string>
+    <string name="note_keep_running">Let it run</string>
+    <string name="note_notifications">Know when blocking stops</string>
+    <string name="note_notifications_body">Get a notification if your phone turns it off.</string>
+    <string name="note_allow_notifications">Allow notifications</string>
 </resources>

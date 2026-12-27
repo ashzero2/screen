@@ -17,6 +17,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.UserManager
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -38,6 +39,7 @@ class BlockerService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var tracker: ForegroundTracker
     private val seen = LinkedHashSet<AppEvent>()
+    private var ready = false // main thread only
     private var lastRead = 0L
     private var lastHealth = 0L
     private var allowed = emptySet<String>()
@@ -47,6 +49,8 @@ class BlockerService : Service() {
 
     private val phone = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_UNLOCKED) return begin()
+            if (!ready) return
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> worker.removeCallbacks(poll)
                 Intent.ACTION_SCREEN_ON -> restartPolling()
@@ -69,13 +73,26 @@ class BlockerService : Service() {
         super.onCreate()
         running = this
         startInForeground()
+        registerReceiver(phone, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_USER_UNLOCKED)
+        })
+        // Right after a restart the saved rules can't be read until the phone is unlocked once.
+        if (getSystemService(UserManager::class.java).isUserUnlocked) begin()
+    }
+
+    private fun begin() {
+        if (ready) return
+        ready = true
+        if (!WatchdogJob.wanted(this)) return stopSelf()
+        WatchdogJob.schedule(this)
+        noteStop(this, now(this))
+        clearAlert(this)
+        notifyStatus(canBlock(this))
         // Load the fonts now, so the first block of the day is not the slow one.
         resources.getFont(R.font.familjen_grotesk); resources.getFont(R.font.atkinson_hyperlegible_next)
         reportGap()
         resetTracker()
-        registerReceiver(phone, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_TIME_CHANGED)
-        })
         if (getSystemService(PowerManager::class.java).isInteractive) restartPolling()
     }
 
@@ -211,7 +228,9 @@ class BlockerService : Service() {
         if (ok != healthy) {
             healthy = ok
             EventLog.add(this, if (ok) "HEALTH ok" else "HEALTH permission missing")
-            getSystemService(NotificationManager::class.java).notify(1, notification(ok))
+            notifyStatus(ok)
+            if (ok) clearAlert(this) else alert(this, getString(R.string.home_off), getString(
+                if (hasUsageAccess(this)) R.string.alert_overlay_body else R.string.alert_usage_body))
         }
     }
 
@@ -228,15 +247,17 @@ class BlockerService : Service() {
 
     private fun startInForeground() {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("status", "Blocking status", NotificationManager.IMPORTANCE_LOW))
-        val n = notification(canBlock(this))
+            .createNotificationChannel(NotificationChannel("status", getString(R.string.status), NotificationManager.IMPORTANCE_LOW))
+        val n = notification(true)
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
     }
 
+    private fun notifyStatus(ok: Boolean) = getSystemService(NotificationManager::class.java).notify(1, notification(ok))
+
     private fun notification(ok: Boolean) = Notification.Builder(this, "status")
         .setSmallIcon(R.drawable.ic_status)
-        .setContentTitle(if (ok) "Blocking is on" else "Blocking is off: a permission is missing")
+        .setContentTitle(getString(if (ok) R.string.status_on else R.string.home_off))
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .setOngoing(true).build()
 
@@ -255,7 +276,7 @@ class BlockerService : Service() {
 
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
-            BlockerService.start(context)
+        if (intent.action in setOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
+            && BlockerService.running == null) startOrAlert(context, intent.action!!.substringAfterLast('.'))
     }
 }

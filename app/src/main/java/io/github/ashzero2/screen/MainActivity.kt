@@ -1,14 +1,19 @@
 package io.github.ashzero2.screen
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,7 +31,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Everything the screens show, read together so they never disagree. */
-private data class Snapshot(val state: State, val now: Now, val usage: Boolean, val overlay: Boolean) {
+private data class Snapshot(val state: State, val now: Now, val usage: Boolean, val overlay: Boolean, val note: Note?) {
     val blocking get() = usage && overlay
 }
 
@@ -36,7 +41,50 @@ private val modeSaver = Saver<Mode?, String>({ it?.toJson()?.toString().orEmpty(
 class MainActivity : ComponentActivity() {
     private lateinit var snapshot: MutableState<Snapshot>
 
-    private fun read() = Snapshot(Store.state(this), now(this), hasUsageAccess(this), Settings.canDrawOverlays(this))
+    private fun read() = Snapshot(Store.state(this), now(this), hasUsageAccess(this), Settings.canDrawOverlays(this), note())
+
+    /** The one thing worth telling the user about keeping the blocker alive, most important first. */
+    private fun note(): Note? {
+        val prefs = Store.prefs(this)
+        val stopped = prefs.getLong("stoppedMs", 0)
+        val background = mayRunInBackground(this)
+        return when {
+            stopped > 0 -> Note.Stopped(prefs.getLong("stoppedAt", 0), stopped, background)
+            !background && !prefs.getBoolean("skipBackground", false) -> Note.Background
+            Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("skipNotifications", false) &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> Note.Notifications
+            else -> null
+        }
+    }
+
+    private fun closeNote(note: Note) {
+        Store.prefs(this).edit().apply {
+            when (note) {
+                is Note.Stopped -> remove("stoppedAt").remove("stoppedMs")
+                Note.Background -> putBoolean("skipBackground", true)
+                Note.Notifications -> putBoolean("skipNotifications", true)
+            }
+        }.apply()
+        snapshot.value = read()
+    }
+
+    @SuppressLint("InlinedApi") // the notifications note only exists on Android 13 and later
+    private fun act(note: Note) {
+        val intent = when {
+            note == Note.Notifications -> return askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            note is Note.Stopped && note.background -> Intent(Intent.ACTION_VIEW, Uri.parse("https://dontkillmyapp.com"))
+            else -> askToRunInBackground(this)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            openAppInfo()
+        }
+        if (note is Note.Stopped) closeNote(note)
+    }
+
+    // Android stops showing the question after a "no", so don't keep offering it.
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { closeNote(Note.Notifications) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,7 +153,7 @@ class MainActivity : ComponentActivity() {
             } else Access(!s.usage, { openPermission(!s.usage) }, ::openAppInfo, ::home)
             "ready" -> Ready(appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
             "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
-                { go("closeFor:0") }) { Tabs(false, ::tab) }
+                { go("closeFor:0") }, s.note, ::act, ::closeNote) { Tabs(false, ::tab) }
             "modes" -> ModesScreen(s.state, s.now, { id ->
                 draft = saved[id] ?: suggested.find { it.id == id }
                     ?: suggested[1].copy(id = maxOf(FIRST_OWN_MODE, (saved.keys.maxOrNull() ?: 0) + 1), name = "")

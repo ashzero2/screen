@@ -13,7 +13,7 @@ not built yet.
 - [x] 2. Core block: the pause, time's up and no opens left screens
 - [x] 3. Setup and Home
 - [x] 4. Modes with schedules, Block now and emergency passes
-- [ ] 5. Reliability on real phones
+- [ ] 5. Reliability (works on the emulator, still to be tested on real phones)
 - [ ] 6. Usage, settings, backup, dark mode and large text
 - [ ] 7. Release
 
@@ -25,6 +25,8 @@ not built yet.
 - When a limited app opens, an overlay covers it at once. `BlockActivity` then takes over
   underneath, which makes the app pause. Both show the same `BlockView`.
 - It does not use the Accessibility permission.
+- If the phone shuts the blocker down, `WatchdogJob` starts it again within about 15 minutes. If Android
+  refuses, it sends a notification instead. Home says when blocking was off, and for how long.
 - A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow.
 - A mode closes a set of apps on a schedule or when you start it. Loosening a mode while it is on waits
   until it ends. Block now and started modes can't be cut short.
@@ -57,9 +59,10 @@ tools/measure.sh 200
 
 ## Known limits
 
-- After a restart, Android delays the startup signal, so there is a gap of about 30 seconds before
-  blocking resumes.
-- Picture-in-picture and floating windows are not tested.
+- After a restart, Android wakes apps in turn, so blocking can start several seconds after the home
+  screen appears. On a phone with a PIN it was ready about a second after unlocking.
+- "Force stop" in Android's settings also stops the watchdog. Opening the app starts everything again.
+- Split screen works. Picture-in-picture and floating windows are not tested.
 - A session that runs past midnight counts towards the day it started.
 - Sessions count real time from the moment you tap Open, including time spent in other apps.
 - Daily limits follow the phone's date, so changing the date resets them and the

@@ -1,11 +1,16 @@
 package io.github.ashzero2.screen.ui
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -16,11 +21,52 @@ import io.github.ashzero2.screen.core.*
 
 private const val MOST_ROWS = 6
 
+/** Something about keeping the blocker alive that only the user can fix. */
+sealed interface Note {
+    /** The phone shut the blocker down. [background] is true when it already had permission to keep running. */
+    data class Stopped(val at: Long, val millis: Long, val background: Boolean) : Note
+    data object Background : Note
+    data object Notifications : Note
+}
+
+@Composable
+private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
+    val context = LocalContext.current
+    Surface(Modifier.fillMaxWidth().padding(top = 20.dp), RoundedCornerShape(18.dp), colorResource(R.color.surface)) {
+        Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+            Text(when (note) {
+                is Note.Stopped -> {
+                    val minutes = (note.millis / 60_000).toInt()
+                    stringResource(R.string.note_stopped, if (minutes < 60) pluralStringResource(R.plurals.minutes, minutes, minutes)
+                        else pluralStringResource(R.plurals.hours, minutes / 60, minutes / 60))
+                }
+                Note.Background -> stringResource(R.string.note_background)
+                Note.Notifications -> stringResource(R.string.note_notifications)
+            }, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
+            Soft(when (note) {
+                is Note.Stopped -> stringResource(if (note.background) R.string.note_stopped_body_phone else R.string.note_stopped_body,
+                    DateUtils.formatDateTime(context, note.at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY))
+                Note.Background -> stringResource(R.string.note_background_body)
+                Note.Notifications -> stringResource(R.string.note_notifications_body)
+            }, Modifier.padding(top = 4.dp), MaterialTheme.typography.bodySmall)
+            FlowRow(Modifier.offset(x = (-12).dp)) {
+                QuietButton(stringResource(when {
+                    note is Note.Stopped && note.background -> R.string.note_phone_steps
+                    note == Note.Notifications -> R.string.note_allow_notifications
+                    else -> R.string.note_keep_running
+                }), onClick = act)
+                QuietButton(stringResource(if (note is Note.Stopped) R.string.dismiss else R.string.not_now), onClick = close)
+            }
+        }
+    }
+}
+
 /** [names] holds the limited or closed apps that are still installed. */
 @Composable
 fun Home(
     state: State, now: Now, names: Map<String, String>, blocking: Boolean, edit: (String) -> Unit, add: () -> Unit,
-    fix: () -> Unit, blockNow: () -> Unit, nav: @Composable () -> Unit,
+    fix: () -> Unit, blockNow: () -> Unit,
+    note: Note?, act: (Note) -> Unit, closeNote: (Note) -> Unit, nav: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     // Apps with a limit come first: they are the ones that can be tapped.
@@ -73,6 +119,7 @@ fun Home(
         }
         if (!blocking) Soft(stringResource(R.string.home_off_body), Modifier.padding(top = 8.dp))
         else if (limits.isEmpty() && main == null) Soft(stringResource(R.string.home_empty_body), Modifier.padding(top = 8.dp))
+        if (blocking && note != null) NoteCard(note, { act(note) }, { closeNote(note) })
         if (closed.isNotEmpty()) {
             Section(stringResource(R.string.home_closed_now), Modifier.padding(top = 24.dp, bottom = 4.dp))
             val shown = maxOf(MOST_ROWS, closed.count { it in limits })
