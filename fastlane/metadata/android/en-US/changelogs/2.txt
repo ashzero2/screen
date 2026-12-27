@@ -1,7 +1,7 @@
-* A new look: your time as bars and graphs, in light and dark
+* A new look: your time as bars and graphs, in light, dark or your wallpaper’s colours
 * A proper introduction: guess your screen time, then see the real number
 * Add your name and what you want the time for, and see it at the door
 * All permissions in one checklist, with battery saving
-* Set several apps at once, by opens or as a daily total
+* Set several apps at once, by opens or as a daily total, and type any number
 * A notice before time is up, and a short wait at the door
 * A new hand-drawn owl
