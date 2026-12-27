@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,9 +29,11 @@ import io.github.ashzero2.doorkeep.core.WAIT_GROWS
 class Need(val title: Int, val body: Int, val on: Boolean, val open: () -> Unit)
 
 @Composable
-fun SettingsScreen(needs: List<Need>, wait: Int, warn: Int, setWait: (Int) -> Unit, setWarn: (Int) -> Unit, message: String?, version: String, save: () -> Unit, restore: () -> Unit, source: () -> Unit, licences: () -> Unit, nav: @Composable () -> Unit) = Page(nav = nav) {
+fun SettingsScreen(name: String, reason: String, you: () -> Unit, needs: List<Need>, wait: Int, warn: Int, setWait: (Int) -> Unit, setWarn: (Int) -> Unit, message: String?, version: String, save: () -> Unit, restore: () -> Unit, source: () -> Unit, licences: () -> Unit, nav: @Composable () -> Unit) = Page(nav = nav) {
     var asking by rememberSaveable { mutableStateOf("") }
-    Title(stringResource(R.string.settings), Modifier.padding(top = 16.dp))
+    Title(stringResource(R.string.settings))
+    Section(stringResource(R.string.settings_you), Modifier.padding(top = 24.dp, bottom = 4.dp))
+    SettingRow(R.string.you_row, listOf(name, reason).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { stringResource(R.string.you_row_empty) }, onClick = you)
     Section(stringResource(R.string.settings_door), Modifier.padding(top = 24.dp, bottom = 4.dp))
     SettingRow(R.string.wait_title, waitLabel(wait)) { asking = "wait" }
     SettingRow(R.string.warn_title, warnLabel(warn)) { asking = "warn" }
@@ -76,6 +79,13 @@ private fun Options(title: Int, values: List<Int>, now: Int, label: @Composable 
         }
     }, containerColor = MaterialTheme.colorScheme.background)
 
+/** A tick with the word, so it doesn't depend on colour. */
+@Composable
+fun IsOn() = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(painterResource(R.drawable.ic_check), null, Modifier.size(22.dp), Color.Unspecified)
+    Text(stringResource(R.string.on), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
+}
+
 /** [on] is null for rows that are only an action. */
 @Composable
 private fun SettingRow(title: Int, body: String, on: Boolean? = null, onClick: () -> Unit) =
@@ -85,10 +95,9 @@ private fun SettingRow(title: Int, body: String, on: Boolean? = null, onClick: (
             Text(stringResource(title), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
             Soft(body, style = MaterialTheme.typography.bodySmall)
         }
-        if (on == true) Text(stringResource(R.string.on), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
-        // Dark text on yellow in both themes.
-        if (on == false) Text(stringResource(R.string.fix), Modifier.background(colorResource(R.color.open), RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp), Color(0xFF12343B), style = MaterialTheme.typography.labelMedium)
+        if (on == true) IsOn()
+        if (on == false) Text(stringResource(R.string.fix), Modifier.background(colorResource(R.color.accent), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp), colorResource(R.color.on_accent), style = MaterialTheme.typography.labelMedium)
     }
 
 @Composable

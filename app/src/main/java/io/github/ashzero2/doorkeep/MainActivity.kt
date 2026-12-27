@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The open screens, newest last: "intro", "guess", "look", "reveal", "first", "firstApps", "firstLimit", "access", "notices", "ready:<package>",
+     * The open screens, newest last: "intro", "guess", "look", "reveal", "you", "first", "firstApps", "firstLimit", "access", "ready:<package>",
      * "apps", "limit:<package>", "home", "modes", "mode", "modeApps", "usage", "settings", "licences", "closeFor:<mode id, or 0 for Block now>". */
     @Composable
     private fun Screens(s: Snapshot) {
@@ -157,13 +157,21 @@ class MainActivity : ComponentActivity() {
 
         val at = stack.last()
         val pkg = at.substringAfter(':', "")
+        // Once a minute is enough: that is the smallest amount shown. Kept across tabs, so Home never blinks.
+        val hours by produceState<List<Long>?>(null, s.usage, s.now.local.minute, at == "home") {
+            if (s.usage && at == "home") value = withContext(Dispatchers.IO) { usageByHour(context) } ?: value
+        }
         when (at.substringBefore(':')) {
             "intro" -> Intro { go("guess") }
             "guess" -> Guess(guess, { guess = it }, ::back) { go("look") }
             // Gives way to the answer as soon as the phone can tell, so Back returns to the guess.
             "look" -> if (s.usage) LaunchedEffect(Unit) { stack = stack.dropLast(1) + "reveal" }
-                else Access(true, { openPermission(true) }, ::openAppInfo) { stack = stack.dropLast(1) + "first" }
-            "reveal" -> Reveal(guess * 30, average, ::back) { go("first") }
+                else Access({ openPermission(true) }, ::openAppInfo) { stack = stack.dropLast(1) + "you" }
+            "reveal" -> Reveal(guess * 30, average, ::back) { go("you") }
+            "you" -> You(s.state.name, s.state.reason, ::back, if (setUp) null else ({ go("first") })) { name, reason ->
+                change { it.copy(name = name, reason = reason) }
+                if (setUp) back() else go("first")
+            }
             "first" -> FirstApps(apps, average.orEmpty(), picked.toSet(), ::back, { picked = if (it in picked) picked - it else picked + it },
                 { go("firstApps") }, { go("firstLimit") })
             "firstApps" -> AppPicker(apps, emptySet(), ::back, { picked = if (it in picked) picked - it else picked + it }, picked.toSet(), done = ::back)
@@ -179,17 +187,12 @@ class MainActivity : ComponentActivity() {
                     home()
                 },
                 remove = { change { changeLimit(pkg, null, it, now(context)) }; home() })
-            "access" -> if (s.blocking) LaunchedEffect(Unit) {
+            "access" -> Checklist(needs(s), s.blocking, ::openAppInfo, {
                 val first = limits.keys.firstOrNull()
-                if (setUp || first == null) home() else stack = listOf(if (canNotify()) "ready:$first" else "notices")
-            } else Access(!s.usage, { openPermission(!s.usage) }, ::openAppInfo, ::home)
-            "notices" -> {
-                val then = { stack = listOf("ready:${limits.keys.first()}") }
-                if (canNotify()) LaunchedEffect(Unit) { then() }
-                else AskNotices(::askForNotifications) { closeNote(Note.Notifications); then() }
-            }
-            "ready" -> Ready(appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
-            "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
+                if (setUp || first == null || !s.blocking) home() else stack = listOf("ready:$first")
+            })
+            "ready" -> Ready(s.state.name, appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
+            "home" -> Home(s.state, s.now, names, hours, average?.let { (it.values.sum() / 60_000).toInt() } ?: 0, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
                 { go("closeFor:0") }, s.note, ::act, ::closeNote) { Tabs("home", ::tab) }
             "modes" -> ModesScreen(s.state, s.now, { id ->
                 draft = saved[id] ?: suggested.find { it.id == id }
@@ -197,14 +200,13 @@ class MainActivity : ComponentActivity() {
                 go("mode")
             }) { Tabs("modes", ::tab) }
             "usage" -> {
-                // Once a minute is enough: that is the smallest amount shown.
                 val times by produceState<List<AppTime>?>(null, s.usage, s.now.local.minute) {
                     value = withContext(Dispatchers.IO) { appTimesToday(context).orEmpty() }
                 }
                 UsageScreen(s.state, s.now, times, week, s.usage, { openPermission(true) }) { Tabs("usage", ::tab) }
             }
             "settings" -> {
-                SettingsScreen(needs(s), s.state.wait, s.state.warn, { v -> change { it.copy(wait = v) } }, { v -> change { it.copy(warn = v) } }, message, version,
+                SettingsScreen(s.state.name, s.state.reason, { go("you") }, needs(s), s.state.wait, s.state.warn, { v -> change { it.copy(wait = v) } }, { v -> change { it.copy(warn = v) } }, message, version,
                     save = { message = null; saveBackup.launch("doorkeep-backup-$today.json") },
                     restore = { message = null; openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                     source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ashzero2/screen"))) },
@@ -246,14 +248,16 @@ class MainActivity : ComponentActivity() {
 
     private fun needs(s: Snapshot) = listOfNotNull(
         Need(R.string.need_usage, R.string.need_usage_body, s.usage) { openPermission(true) },
-        Need(R.string.need_overlay, R.string.need_overlay_body, s.overlay) { openPermission(false) },
+        Need(R.string.need_overlay, if (s.overlay) R.string.need_overlay_body else R.string.need_overlay_find, s.overlay) { openPermission(false) },
         mayRunInBackground(this).let { on ->
             Need(R.string.need_background, R.string.need_background_body, on) {
                 open(if (on) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else askToRunInBackground(this))
             }
         },
         Need(R.string.need_notifications, R.string.need_notifications_body, getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
-            open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            // Android shows its own question only until the first "no".
+            if (!canNotify() && !Store.prefs(this).getBoolean("skipNotifications", false)) askForNotifications()
+            else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         },
     )
 

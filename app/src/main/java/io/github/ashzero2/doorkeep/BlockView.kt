@@ -3,7 +3,9 @@ package io.github.ashzero2.doorkeep
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.text.LineBreaker
@@ -20,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ashzero2.doorkeep.core.*
+import io.github.ashzero2.doorkeep.ui.MOST_PIECES
 import io.github.ashzero2.doorkeep.ui.keeperHeight
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -56,7 +59,11 @@ class BlockView(
     private val onAllowed: () -> Unit,
 ) : FrameLayout(context) {
     private data class Words(val art: Int, val title: String, val body: String, val open: String?,
-        val leave: Int = R.string.leave, val pass: String? = null, val wait: Int = 0)
+        val leave: Int = R.string.leave, val pass: String? = null, val wait: Int = 0,
+        val bar: Bar? = null, val reason: Pair<String, String>? = null)
+
+    /** [part] of a bar cut into [pieces], with the times at its ends when it stands for a stretch of the day. */
+    private data class Bar(val part: Float, val pieces: Int = 1, val ends: Pair<String, String>? = null)
 
     private val name = appLabel(context, pkg)
     private var shown: Words? = null
@@ -92,7 +99,7 @@ class BlockView(
         val state = Store.state(context)
         val words = when (val d = decide(pkg, state, now)) {
             Decision.Allow -> return onAllowed()
-            is Decision.Pause -> (if (d.limit.daily) daily(d, state, now) else if (ended) timeUp(d) else pause(d)).copy(wait = state.waitFor(pkg, now))
+            is Decision.Pause -> (if (d.limit.daily) daily(d, state, now) else if (ended) timeUp(d) else pause(d)).copy(wait = state.waitFor(pkg, now), reason = reason(state))
             is Decision.Block -> if (askingForPass && state.passesLeft(now) > 0) pass(state, now) else closed(d.by, state, now)
         }
         if (words != shown) {
@@ -118,6 +125,13 @@ class BlockView(
         return ((wait - passed + 999) / 1_000).coerceAtLeast(0).toInt()
     }
 
+    /** The user's own words, or null if they gave none. */
+    private fun reason(state: State) = state.reason.takeIf { it.isNotEmpty() }?.let {
+        (if (state.name.isEmpty()) context.getString(R.string.reason_shown) else context.getString(R.string.reason_shown_name, state.name)) to it
+    }
+
+    private fun opensBar(used: Int, limit: Limit) = Bar(used / limit.opens.toFloat(), limit.opens)
+
     private fun plural(id: Int, count: Int, vararg args: Any) = resources.getQuantityString(id, count, *args)
 
     private fun pause(d: Decision.Pause): Words {
@@ -125,19 +139,20 @@ class BlockView(
         val used = if (d.used == 0) context.getString(R.string.pause_unused) else plural(R.plurals.pause_used, d.used, d.used)
         return Words(R.drawable.owl_peek, context.getString(R.string.pause_title, name),
             used + " " + plural(R.plurals.pause_left, left, left),
-            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes))
+            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes), bar = opensBar(d.used, d.limit))
     }
 
     private fun daily(d: Decision.Pause, state: State, now: Now): Words {
         val left = ((d.limit.minutes * 60_000L - state.spentOn(pkg, now) + 59_999) / 60_000).toInt()
         return Words(R.drawable.owl_peek, context.getString(R.string.pause_title, name),
-            context.getString(R.string.daily_left, durationText(context, left), durationText(context, d.limit.minutes)), context.getString(R.string.open_app, name))
+            context.getString(R.string.daily_left, durationText(context, left), durationText(context, d.limit.minutes)), context.getString(R.string.open_app, name),
+            bar = Bar(state.spentOn(pkg, now) / (d.limit.minutes * 60_000f)))
     }
 
     private fun timeUp(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
         return Words(R.drawable.owl_stand, plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
-            plural(R.plurals.time_up_body, left, left, name), plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes))
+            plural(R.plurals.time_up_body, left, left, name), plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes), bar = opensBar(d.used, d.limit))
     }
 
     private fun closed(by: Closure?, state: State, now: Now): Words {
@@ -154,7 +169,12 @@ class BlockView(
         }
         val left = state.passesLeft(now)
         return Words(if (by == null) R.drawable.owl_sleep else R.drawable.owl_blocked, title, body, null,
-            pass = if (left > 0) plural(R.plurals.pass_offer, left, left) else null)
+            pass = if (left > 0) plural(R.plurals.pass_offer, left, left) else null,
+            // Whole minutes, so the screen isn't built again every second.
+            bar = by?.from?.let { from ->
+                val gone = ChronoUnit.MINUTES.between(from, now.local).toFloat()
+                Bar(gone / ChronoUnit.MINUTES.between(from, by.until).coerceAtLeast(1), ends = clock(context, from) to clock(context, by.until))
+            })
     }
 
     private fun pass(state: State, now: Now): Words {
@@ -162,7 +182,7 @@ class BlockView(
         return Words(R.drawable.owl_peek, context.getString(R.string.pass_title, name),
             plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES) + " " +
                 if (after == 0) context.getString(R.string.pass_last) else plural(R.plurals.pass_after, after, after),
-            context.getString(R.string.pass_use), leave = R.string.pass_keep)
+            context.getString(R.string.pass_use), leave = R.string.pass_keep, reason = reason(state))
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -170,29 +190,48 @@ class BlockView(
     /** The words matter most, so the owl only gets the height they leave over. The buttons stay at the bottom. */
     private fun layout(w: Words): View {
         val config = resources.configuration
-        val artHeight = keeperHeight(config)
+        val artHeight = keeperHeight(config, (if (w.bar != null) 30 else 0) + (if (w.reason != null) 90 else 0))
         val roomy = artHeight > 180
         val sideways = config.screenHeightDp < 480
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         if (artHeight > 0) content.addView(ImageView(context).apply {
             setImageResource(w.art)
-            scaleType = if (roomy) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_START
+            scaleType = ImageView.ScaleType.FIT_START
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO // the text says the same thing
         }, LinearLayout.LayoutParams(MATCH_PARENT, dp(artHeight)))
-        content.addView(text(w.title, 42f, R.color.ink, R.font.familjen_grotesk, 600).apply {
+        content.addView(text(w.title, 36f, R.color.ink, R.font.familjen_grotesk, 600).apply {
             // Older Android versions scale large headings until single words no longer fit.
             setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize.coerceAtMost(dp(60).toFloat()))
             letterSpacing = -0.02f
             setLineSpacing(0f, 0.92f)
             breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
             isAccessibilityHeading = true
-            setPadding(0, dp(if (roomy) 32 else 16), 0, 0)
+            setPadding(0, dp(if (roomy) 24 else 16), 0, 0)
         })
         content.addView(text(w.body, 19f, R.color.soft, R.font.atkinson_hyperlegible_next, 400).apply {
             setLineSpacing(0f, 1.15f)
             breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
-            setPadding(0, dp(14), 0, dp(24))
+            setPadding(0, dp(12), 0, dp(if (w.bar == null) 24 else 14))
         })
+        w.bar?.let { b ->
+            content.addView(BarView(context, b.part, b.pieces), LinearLayout.LayoutParams(MATCH_PARENT, dp(10)))
+            b.ends?.let { (from, to) ->
+                content.addView(LinearLayout(context).apply {
+                    setPadding(0, dp(4), 0, 0)
+                    addView(text(from, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(text(to, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
+                })
+            }
+        }
+        w.reason?.let { (label, words) ->
+            content.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(context.getColor(R.color.surface)) }
+                setPadding(dp(16), dp(12), dp(16), dp(14))
+                addView(text(label, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
+                addView(text(words, 22f, R.color.ink, R.font.familjen_grotesk, 600))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (w.bar == null) 0 else 22); bottomMargin = dp(16) })
+        }
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
@@ -237,14 +276,14 @@ class BlockView(
         textSize = 19f
         isAllCaps = false
         letterSpacing = 0f
-        minHeight = dp(60)
+        minHeight = dp(56)
         stateListAnimator = null
         style(if (filled) R.color.ground else R.color.ink, R.font.atkinson_hyperlegible_next, 600)
         val shape = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
+            cornerRadius = dp(16).toFloat()
             if (filled) setColor(ink) else setStroke(dp(2), ink)
         }
-        val mask = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.WHITE) }
+        val mask = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.WHITE) }
         val press = context.getColor(if (filled) R.color.ground else R.color.ink)
         background = RippleDrawable(ColorStateList.valueOf(press and 0x33FFFFFF), shape, mask)
         setOnClickListener { action() }
@@ -252,5 +291,28 @@ class BlockView(
 
     private companion object {
         const val STRAY_TAP_MS = 600L
+    }
+}
+
+/** How much is used. Decorative: the words above it say the same. */
+@SuppressLint("ViewConstructor")
+private class BarView(context: Context, private val part: Float, pieces: Int) : View(context) {
+    private val pieces = if (pieces > MOST_PIECES) 1 else pieces
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onDraw(canvas: Canvas) {
+        val unit = resources.displayMetrics.density
+        val gap = 3 * unit
+        val wide = (width - gap * (pieces - 1)) / pieces
+        for (i in 0 until pieces) {
+            val x = i * (wide + gap)
+            val fill = if (pieces == 1) part.coerceIn(0f, 1f) else if (i < Math.round(part * pieces)) 1f else 0f
+            paint.color = context.getColor(R.color.track)
+            canvas.drawRoundRect(x, 0f, x + wide, height.toFloat(), 4 * unit, 4 * unit, paint)
+            paint.color = context.getColor(R.color.time)
+            if (fill > 0) canvas.drawRoundRect(x, 0f, x + (wide * fill).coerceAtLeast(6 * unit), height.toFloat(), 4 * unit, 4 * unit, paint)
+        }
     }
 }

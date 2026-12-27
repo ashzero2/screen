@@ -1,14 +1,20 @@
 <!-- The only place colours are defined. Compose and the block screen both read them from here. -->
 <resources>
-    <color name="ink">#12343B</color>
-    <color name="ground">#DDE7E4</color>
-    <color name="soft">#3D585C</color>
-    <color name="surface">#CBDAD6</color>
-    <color name="field">#FFFFFF</color>
+    <color name="ink">#221A33</color>
+    <color name="ground">#FFFFFF</color>
+    <color name="soft">#5E5570</color>
+    <color name="surface">#F1EDF9</color>
+    <color name="line">#E3DEED</color>
+    <!-- Purple always means time: what has been used, over the track of what there is. -->
+    <color name="time">#5F46A8</color>
+    <color name="track">#DDD5F0</color>
+    <!-- The block at the top of Home. Its text is white in both themes. -->
+    <color name="header">#4B3690</color>
+    <color name="header_soft">#DCD2F5</color>
+    <color name="header_line">#7C68BC</color>
     <color name="white">#FFFFFF</color>
-    <!-- Teal means closed, yellow means open. -->
-    <color name="closed">#2F6F69</color>
-    <color name="open">#F7BC45</color>
+    <color name="accent">#F6BC4A</color>
+    <color name="on_accent">#221A33</color>
     <!-- Behind the owl on the app icon. -->
     <color name="icon">#8467BA</color>
     <bool name="light">true</bool>

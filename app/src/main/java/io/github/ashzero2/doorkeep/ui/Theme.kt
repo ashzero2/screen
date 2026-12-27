@@ -33,8 +33,8 @@ private fun body(size: Int, weight: Int = 400) = TextStyle(fontFamily = Body, fo
     fontSize = size.sp, lineHeight = 1.45.em)
 
 private val type = Typography(
-    displayLarge = heading(72),
-    headlineLarge = heading(42), headlineMedium = heading(38), headlineSmall = heading(24),
+    displayLarge = heading(68), displaySmall = heading(48),
+    headlineLarge = heading(36), headlineMedium = heading(34), headlineSmall = heading(22),
     bodyLarge = body(19), bodyMedium = body(17), bodySmall = body(16),
     titleMedium = body(19, 600), titleSmall = body(16, 600), labelLarge = body(19, 600), labelMedium = body(17, 600),
 )
@@ -50,11 +50,11 @@ fun ScreenTheme(content: @Composable () -> Unit) {
             background = ground, onBackground = ink,
             surface = ground, onSurface = ink, onSurfaceVariant = colorResource(R.color.soft),
             surfaceContainer = colorResource(R.color.surface), outline = ink,
-            outlineVariant = ink,
+            outlineVariant = colorResource(R.color.line),
             // The time picker uses these.
             surfaceContainerHighest = colorResource(R.color.surface),
-            primaryContainer = colorResource(R.color.closed), onPrimaryContainer = colorResource(R.color.white),
-            tertiaryContainer = colorResource(R.color.closed), onTertiaryContainer = colorResource(R.color.white),
+            primaryContainer = colorResource(R.color.time), onPrimaryContainer = ground,
+            tertiaryContainer = colorResource(R.color.time), onTertiaryContainer = ground,
         ),
         typography = type, content = content,
     )

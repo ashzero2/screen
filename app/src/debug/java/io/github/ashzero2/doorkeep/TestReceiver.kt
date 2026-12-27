@@ -30,6 +30,8 @@ class TestReceiver : BroadcastReceiver() {
                 // No wait unless a test asks for one, so the other scripts stay quick.
                 wait = intent.getIntExtra("wait", 0),
                 warn = intent.getIntExtra("warn", 2),
+                name = intent.getStringExtra("name").orEmpty(),
+                reason = intent.getStringExtra("reason").orEmpty(),
                 timed = if (block > 0) listOf(Timed(0, "", limits.keys, Deadline.after(now(context), block * 1000L))) else emptyList(),
             )
         }

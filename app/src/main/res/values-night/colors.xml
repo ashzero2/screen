@@ -1,8 +1,11 @@
 <resources>
-    <color name="ink">#E6EFEC</color>
-    <color name="ground">#12343B</color>
-    <color name="soft">#AFC6C2</color>
-    <color name="surface">#1C444C</color>
+    <color name="ink">#F2EEFA</color>
+    <color name="ground">#17131F</color>
+    <color name="soft">#B9B0CB</color>
+    <color name="surface">#251F33</color>
+    <color name="line">#332C42</color>
+    <color name="time">#A78FE6</color>
+    <color name="track">#3A3150</color>
+    <color name="header">#3A2C6B</color>
     <bool name="light">false</bool>
-    <color name="field">#1C444C</color>
 </resources>

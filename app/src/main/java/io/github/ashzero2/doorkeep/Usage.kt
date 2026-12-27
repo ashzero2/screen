@@ -90,6 +90,25 @@ fun usageByDay(context: Context, days: Int = 7): List<DayUse>? {
     }
 }
 
+/** Today's milliseconds on the phone in each hour from midnight. Null means Android could not answer. Slow: not for the main thread. */
+fun usageByHour(context: Context): List<Long>? {
+    val zone = ZoneId.systemDefault()
+    val midnight = LocalDate.now().atStartOfDay()
+    fun start(hour: Int) = midnight.plusHours(hour.toLong()).atZone(zone).toInstant().toEpochMilli()
+    val now = System.currentTimeMillis()
+    val homes = launchers(context)
+    val hidden = homes + context.packageName
+    val events = readEvents(context, start(0) - LOOKBACK, now) ?: return null
+    val openable = HashMap<String, Boolean>()
+    return (0..23).map { hour ->
+        val from = start(hour)
+        val to = minOf(start(hour + 1), now)
+        if (from >= to) 0L else usageTotals(events, from, to, homes).filterKeys { pkg ->
+            pkg !in hidden && openable.getOrPut(pkg) { context.packageManager.getLaunchIntentForPackage(pkg) != null }
+        }.values.sum()
+    }
+}
+
 /** An ordinary day, worked out from the full days Android still remembers. Empty when there are none. */
 fun averageDay(days: List<DayUse>): Map<String, Long> {
     val full = days.dropLast(1).filter { it.total > 0 }
