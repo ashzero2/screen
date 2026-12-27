@@ -30,10 +30,7 @@ class BlockActivity : Activity() {
 
     private fun render() {
         val pkg = intent.getStringExtra("pkg") ?: return finish()
-        setContentView(BlockView(this, pkg, intent.getBooleanExtra("ended", false), onLeave = ::leave, onOpen = {
-            Store.open(this, pkg)
-            finish()
-        }, onAllowed = ::finish).apply { fitsSystemWindows = true })
+        setContentView(BlockView(this, pkg, intent.getBooleanExtra("ended", false), onLeave = ::leave, onAllowed = ::finish).apply { fitsSystemWindows = true })
         window.decorView.viewTreeObserver.registerFrameCommitCallback {
             BlockerService.running?.onBlockDrawn(pkg, "activity")
         }

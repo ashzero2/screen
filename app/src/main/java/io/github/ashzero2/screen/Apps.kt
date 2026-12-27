@@ -2,14 +2,17 @@ package io.github.ashzero2.screen
 
 import android.content.Context
 import android.content.Intent
+import android.provider.AlarmClock
 import android.provider.Telephony
 
 data class AppInfo(val pkg: String, val name: String)
 
 /** Every app the user may limit, by name. Slow enough that it must not run on the main thread. */
 fun limitableApps(context: Context): List<AppInfo> {
-    val never = essentialApps(context) + setOfNotNull(Telephony.Sms.getDefaultSmsPackage(context))
     val pm = context.packageManager
+    // The door must never cover a ringing alarm, so clock apps are left out too.
+    val clocks = pm.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0).map { it.activityInfo.packageName }
+    val never = essentialApps(context) + clocks + setOfNotNull(Telephony.Sms.getDefaultSmsPackage(context))
     return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .distinctBy { it.activityInfo.packageName }
         .filter { it.activityInfo.packageName !in never }

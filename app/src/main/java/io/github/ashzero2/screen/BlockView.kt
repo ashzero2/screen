@@ -22,10 +22,16 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ashzero2.screen.core.*
 import io.github.ashzero2.screen.ui.keeperHeight
-import java.time.LocalDate
-import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Date
+
+/** Follows the phone's 12 or 24 hour setting. Rounds up, so "until 9:30" is never too early. */
+fun clock(context: Context, t: LocalDateTime): String {
+    val minute = if (t.second > 0 || t.nano > 0) t.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1) else t
+    return DateFormat.getTimeFormat(context).format(Date.from(minute.atZone(ZoneId.systemDefault()).toInstant()))
+}
 
 /**
  * The door shown in front of a limited app. The overlay and [BlockActivity] both use it.
@@ -41,14 +47,15 @@ class BlockView(
     private val pkg: String,
     private val ended: Boolean,
     private val onLeave: () -> Unit,
-    private val onOpen: () -> Unit,
     private val onAllowed: () -> Unit,
 ) : FrameLayout(context) {
-    private data class Words(val art: Int, val title: String, val body: String, val open: String?)
+    private data class Words(val art: Int, val title: String, val body: String, val open: String?,
+        val leave: Int = R.string.leave, val pass: String? = null)
 
     private val name = appLabel(context, pkg)
     private var shown: Words? = null
     private var shownAt = 0L
+    private var askingForPass = false
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -79,7 +86,7 @@ class BlockView(
         val words = when (val d = decide(pkg, state, now)) {
             Decision.Allow -> return onAllowed()
             is Decision.Pause -> if (ended) timeUp(d) else pause(d)
-            is Decision.Block -> closed(d.reason, state, now)
+            is Decision.Block -> if (askingForPass && state.passesLeft(now) > 0) pass(state, now) else closed(d.by, state, now)
         }
         if (words == shown) return
         shown = words
@@ -103,25 +110,28 @@ class BlockView(
             plural(R.plurals.time_up_body, left, left, name), plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes))
     }
 
-    private fun closed(reason: Reason, state: State, now: Now): Words {
-        val (title, body) = when (reason) {
-            Reason.NO_OPENS_LEFT -> {
+    private fun closed(by: Closure?, state: State, now: Now): Words {
+        val (title, body) = when {
+            by == null -> {
                 val opens = state.limitsOn(now.local.toLocalDate()).getValue(pkg).opens
                 context.getString(R.string.no_opens_title) to plural(R.plurals.no_opens_body, opens, opens, name)
             }
-            Reason.SCHEDULE -> context.getString(R.string.closed_until, name, clock(state.schedule!!.end)) to
-                context.getString(R.string.closed_schedule)
-            Reason.BLOCK_NOW -> {
-                val minutes = ((state.blockNow!!.remaining(now) + 59_999) / 60_000).toInt()
-                context.getString(R.string.closed_now, name) to plural(R.plurals.closed_now_body, minutes, minutes)
-            }
+            else -> context.getString(R.string.closed_until, name, clock(context, by.until)) to
+                if (by.mode == 0) context.getString(R.string.closed_block_now)
+                else context.getString(R.string.closed_mode, by.name)
         }
-        return Words(R.drawable.keeper_closed, title, body, null)
+        val left = state.passesLeft(now)
+        return Words(R.drawable.keeper_closed, title, body, null,
+            pass = if (left > 0) plural(R.plurals.pass_offer, left, left) else null)
     }
 
-    /** Follows the phone's 12 or 24 hour setting. */
-    private fun clock(t: LocalTime): String = DateFormat.getTimeFormat(context)
-        .format(Date.from(LocalDate.now().atTime(t).atZone(ZoneId.systemDefault()).toInstant()))
+    private fun pass(state: State, now: Now): Words {
+        val after = state.passesLeft(now) - 1
+        return Words(R.drawable.keeper_ajar, context.getString(R.string.pass_title, name),
+            plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES) + " " +
+                if (after == 0) context.getString(R.string.pass_last) else plural(R.plurals.pass_after, after, after),
+            context.getString(R.string.pass_use), leave = R.string.pass_keep)
+    }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -156,13 +166,18 @@ class BlockView(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
             addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            val leave = button(context.getString(R.string.leave), filled = true, onLeave)
+            val leave = button(context.getString(w.leave), filled = true) {
+                if (askingForPass) { askingForPass = false; show() } else onLeave()
+            }
             val open = w.open?.let {
                 button(it, filled = false) {
-                    // The door can appear under a finger that was busy in the app. Don't let that tap spend an open.
-                    if (SystemClock.elapsedRealtime() - shownAt > STRAY_TAP_MS) onOpen()
+                    // The door can appear under a finger that was busy in the app. Don't let that tap spend anything.
+                    if (SystemClock.elapsedRealtime() - shownAt > STRAY_TAP_MS) {
+                        if (askingForPass) Store.pass(context, pkg) else Store.open(context, pkg)
+                        onAllowed()
+                    }
                 }
-            }
+            } ?: w.pass?.let { button(it, filled = false) { askingForPass = true; shownAt = SystemClock.elapsedRealtime(); show() } }
             addView(LinearLayout(context).apply {
                 orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 listOfNotNull(leave, open).forEachIndexed { i, b ->

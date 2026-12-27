@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- A second launcher icon for trying the blocker before its real screens exist. -->
+        <!-- A second launcher icon with the log and testing shortcuts. -->
         <activity android:name=".ControlsActivity" android:exported="true" android:label="Screen controls"
             android:taskAffinity=".controls" android:theme="@android:style/Theme.DeviceDefault.DayNight">
             <intent-filter>

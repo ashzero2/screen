@@ -1,8 +1,11 @@
 package io.github.ashzero2.screen
 
 import io.github.ashzero2.screen.core.*
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** Raise this when the format changes, and teach [toState] to read the older one. */
@@ -20,11 +23,20 @@ fun State.toJson(): JSONObject = JSONObject().apply {
             })
         }
     })
-    schedule?.let { put("start", it.start.toString()); put("end", it.end.toString()) }
-    blockNow?.let { put("blockNow", it.toJson()) }
+    put("modes", JSONArray(modes.values.map { it.toJson() }))
+    put("laterModes", JSONObject().also { o ->
+        laterModes.forEach { (id, l) ->
+            o.put("$id", JSONObject().put("from", l.from.toString()).apply { l.mode?.let { put("mode", it.toJson()) } })
+        }
+    })
+    put("timed", JSONArray(timed.map {
+        JSONObject().put("mode", it.mode).put("name", it.name).put("apps", JSONArray(it.apps)).put("until", it.until.toJson())
+    }))
     opensDay?.let { put("day", it.toString()) }
     put("opens", JSONObject(opens))
     put("grants", JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
+    put("passesUsed", passesUsed)
+    put("passes", JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
 }
 
 fun JSONObject.toState(): State {
@@ -36,14 +48,31 @@ fun JSONObject.toState(): State {
         later = optJSONObject("later")?.let { o ->
             o.toMap { k -> o.getJSONObject(k).let { Later(LocalDate.parse(it.getString("from")), if (it.has("opens")) it.toLimit() else null) } }
         }.orEmpty(),
-        schedule = if (has("start")) Schedule(LocalTime.parse(getString("start")), LocalTime.parse(getString("end"))) else null,
-        blockNow = optJSONObject("blockNow")?.toDeadline(),
+        modes = optJSONArray("modes")?.objects()?.map { it.toMode() }.orEmpty().associateBy { it.id },
+        laterModes = optJSONObject("laterModes")?.let { o ->
+            o.toMap { k -> o.getJSONObject(k).let { LaterMode(LocalDateTime.parse(it.getString("from")), it.optJSONObject("mode")?.toMode()) } }
+        }.orEmpty().mapKeys { it.key.toInt() },
+        timed = optJSONArray("timed")?.objects()?.map {
+            Timed(it.getInt("mode"), it.getString("name"), it.getJSONArray("apps").strings().toSet(), it.getJSONObject("until").toDeadline())
+        }.orEmpty(),
         opensDay = if (has("day")) LocalDate.parse(getString("day")) else null,
         opens = getJSONObject("opens").let { o -> o.toMap(o::getInt) },
-        grants = getJSONObject("grants").let { o -> o.toMap { k -> o.getJSONObject(k).toDeadline() } },
+        grants = getJSONObject("grants").deadlines(),
+        passesUsed = optInt("passesUsed"),
+        passes = optJSONObject("passes")?.deadlines().orEmpty(),
     )
 }
 
+fun Mode.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("apps", JSONArray(apps))
+    .put("days", JSONArray(days.map { it.value })).put("start", start.toString()).put("end", end.toString())
+
+fun JSONObject.toMode() = Mode(getInt("id"), getString("name"), getJSONArray("apps").strings().toSet(),
+    getJSONArray("days").let { a -> List(a.length()) { DayOfWeek.of(a.getInt(it)) } }.toSet(),
+    LocalTime.parse(getString("start")), LocalTime.parse(getString("end")))
+
+private fun JSONArray.objects() = List(length(), ::getJSONObject)
+private fun JSONArray.strings() = List(length(), ::getString)
+private fun JSONObject.deadlines() = toMap { getJSONObject(it).toDeadline() }
 private fun JSONObject.toLimit() = Limit(getInt("opens"), getInt("minutes"))
 private fun Deadline.toJson() = JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot)
 private fun JSONObject.toDeadline() = Deadline(getLong("wall"), getLong("elapsed"), getInt("boot"))

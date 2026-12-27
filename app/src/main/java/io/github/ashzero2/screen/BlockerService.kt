@@ -159,11 +159,10 @@ class BlockerService : Service() {
     private fun showOverlay(pkg: String, ended: Boolean) {
         if (overlay != null || attempt?.pkg != pkg) return
         if (decide(pkg, Store.state(this), now(this)) == Decision.Allow) return
-        val view = BlockView(this, pkg, ended, onLeave = { goHome(this); hideOverlay() }, onOpen = {
-            Store.open(this, pkg)
+        val view = BlockView(this, pkg, ended, onLeave = { goHome(this); hideOverlay() }, onAllowed = {
             BlockActivity.current?.finish()
             hideOverlay()
-        }, onAllowed = ::hideOverlay)
+        })
         // Cover the whole screen, bars included, and keep our own text clear of them.
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {

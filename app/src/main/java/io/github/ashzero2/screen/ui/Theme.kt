@@ -51,6 +51,10 @@ fun ScreenTheme(content: @Composable () -> Unit) {
             surface = ground, onSurface = ink, onSurfaceVariant = colorResource(R.color.soft),
             surfaceContainer = colorResource(R.color.surface), outline = ink,
             outlineVariant = ink,
+            // The time picker uses these.
+            surfaceContainerHighest = colorResource(R.color.surface),
+            primaryContainer = colorResource(R.color.closed), onPrimaryContainer = colorResource(R.color.white),
+            tertiaryContainer = colorResource(R.color.closed), onTertiaryContainer = colorResource(R.color.white),
         ),
         typography = type, content = content,
     )

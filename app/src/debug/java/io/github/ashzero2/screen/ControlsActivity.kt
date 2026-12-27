@@ -2,24 +2,19 @@ package io.github.ashzero2.screen
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.InputType
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ashzero2.screen.core.*
-import java.time.LocalTime
 
-/** Plain controls for trying the blocker before its real screens exist. Debug builds only. */
+/** The log and a few shortcuts for testing on a phone. Debug builds only. */
 class ControlsActivity : Activity() {
     private lateinit var column: LinearLayout
 
@@ -57,24 +52,9 @@ class ControlsActivity : Activity() {
         button("Optional: battery settings") { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
 
         text("Limited apps", 18f)
-        state.limits.forEach { (pkg, l) ->
-            text("${appLabel(this, pkg)}: ${state.opensUsed(pkg, now)} of ${l.opens} opens used, ${l.minutes} min each")
-        }
-        button("Choose apps", ::chooseApps)
-        button("Change limit", ::chooseLimit)
-        button("Reset today's opens") { change { it.copy(opens = emptyMap(), grants = emptyMap()) } }
-
-        text("Block Now", 18f)
-        val left = state.blockNow?.remaining(now) ?: 0
-        if (left > 0) text("On for ${left / 1000} more seconds")
-        button("Block for 2 min") { change { it.copy(blockNow = Deadline.after(now(this), 120_000)) } }
-
-        text("Schedule", 18f)
-        val s = state.schedule
-        if (s != null) {
-            text("Closed from ${s.start} to ${s.end}")
-            button("Remove schedule") { change { it.copy(schedule = null) } }
-        } else button("Set schedule") { pickTime { start -> pickTime { end -> change { it.copy(schedule = Schedule(start, end)) } } } }
+        state.limits.forEach { (pkg, l) -> text("${appLabel(this, pkg)}: ${state.opensUsed(pkg, now)} of ${l.opens} opens used, ${l.minutes} min each") }
+        button("Reset today's opens and passes") { change { it.copy(opens = emptyMap(), grants = emptyMap(), passes = emptyMap(), passesUsed = 0) } }
+        button("End Block now and started modes") { change { it.copy(timed = emptyList()) } }
 
         text("Time used today", 18f)
         val usage = usageToday(this)
@@ -92,38 +72,4 @@ class ControlsActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = render()
-
-    private fun pickTime(done: (LocalTime) -> Unit) =
-        TimePickerDialog(this, { _, h, m -> done(LocalTime.of(h, m)) }, 9, 0, true).show()
-
-    private fun chooseApps() {
-        val essential = essentialApps(this)
-        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.packageName }.distinct().filter { it !in essential }
-            .map { it to appLabel(this, it) }.sortedBy { it.second.lowercase() }
-        val limits = Store.state(this).limits
-        val picked = BooleanArray(apps.size) { apps[it].first in limits }
-        AlertDialog.Builder(this).setTitle("Limit these apps")
-            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), picked) { _, i, on -> picked[i] = on }
-            .setPositiveButton("Save") { _, _ ->
-                val limit = limits.values.firstOrNull() ?: Limit(10, 5)
-                change { it.copy(limits = apps.filterIndexed { i, _ -> picked[i] }.associate { (pkg, _) -> pkg to limit }) }
-            }.setNegativeButton("Cancel", null).show()
-    }
-
-    private fun chooseLimit() {
-        val current = Store.state(this).limits.values.firstOrNull() ?: return text("Choose an app first.")
-        fun field(hint: String, value: Int) = EditText(this).apply {
-            this.hint = hint; inputType = InputType.TYPE_CLASS_NUMBER; setText(value.toString()); contentDescription = hint
-        }
-        val opens = field("Opens a day", current.opens)
-        val minutes = field("Minutes each", current.minutes)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(50, 20, 50, 0); addView(opens); addView(minutes) }
-        AlertDialog.Builder(this).setTitle("Opens a day, then minutes each").setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val limit = Limit((opens.text.toString().toIntOrNull() ?: current.opens).coerceAtLeast(1),
-                    (minutes.text.toString().toIntOrNull() ?: current.minutes).coerceAtLeast(1))
-                change { s -> s.copy(limits = s.limits.mapValues { limit }) }
-            }.setNegativeButton("Cancel", null).show()
-    }
 }

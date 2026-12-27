@@ -4,7 +4,7 @@ A free screen-time blocker for Android. It puts a door in front of the apps you 
 meaning to, and an owl asks before it lets you in. No account, no ads, no tracking, and no internet
 permission.
 
-"Screen" is a working name. The app is early: setup, daily limits and blocking work. Modes and settings are
+"Screen" is a working name. The app is early: setup, daily limits, modes and Block now work. Settings are
 not built yet.
 
 ## Progress
@@ -12,7 +12,7 @@ not built yet.
 - [x] 1. Foundation: project, colours, fonts, art and the tested blocker
 - [x] 2. Core block: the pause, time's up and no opens left screens
 - [x] 3. Setup and Home
-- [ ] 4. Modes with schedules, Block now and emergency passes
+- [x] 4. Modes with schedules, Block now and emergency passes
 - [ ] 5. Reliability on real phones
 - [ ] 6. Usage, settings, backup, dark mode and large text
 - [ ] 7. Release
@@ -26,6 +26,9 @@ not built yet.
   underneath, which makes the app pause. Both show the same `BlockView`.
 - It does not use the Accessibility permission.
 - A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow.
+- A mode closes a set of apps on a schedule or when you start it. Loosening a mode while it is on waits
+  until it ends. Block now and started modes can't be cut short.
+- Two emergency passes a day each open one closed app for five minutes.
 - Rules and today's counts are saved in one JSON file on the phone (`Store`, `StateJson`).
 - Colours live in `res/values/colors.xml` and `values-night`. The app and the block screen share them.
 
@@ -59,7 +62,8 @@ tools/measure.sh 200
 - Picture-in-picture and floating windows are not tested.
 - A session that runs past midnight counts towards the day it started.
 - Sessions count real time from the moment you tap Open, including time spent in other apps.
-- Daily limits follow the phone's date, so changing the date resets them. Block now is not affected.
+- Daily limits follow the phone's date, so changing the date resets them and the
+  emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not.
 
 ## Credits
 

@@ -39,12 +39,24 @@
         <item quantity="other">You’ve used all %1$d. %2$s opens again at midnight.</item>
     </plurals>
     <string name="closed_until">%1$s is closed until %2$s</string>
-    <string name="closed_schedule">Your schedule closes it at this time of day.</string>
-    <string name="closed_now">%1$s is closed for now</string>
-    <plurals name="closed_now_body">
-        <item quantity="one">Block now is on for %d more minute.</item>
-        <item quantity="other">Block now is on for %d more minutes.</item>
+    <string name="closed_mode">%1$s is on.</string>
+    <string name="closed_block_now">Block now is on.</string>
+    <plurals name="pass_offer">
+        <item quantity="one">Use an emergency pass (%d left today)</item>
+        <item quantity="other">Use an emergency pass (%d left today)</item>
     </plurals>
+    <string name="pass_title">Use a pass to open %1$s?</string>
+    <plurals name="pass_body">
+        <item quantity="one">It opens for %d minute, then closes again.</item>
+        <item quantity="other">It opens for %d minutes, then closes again.</item>
+    </plurals>
+    <string name="pass_last">This is your last pass today.</string>
+    <plurals name="pass_after">
+        <item quantity="one">You’ll have %d pass left today.</item>
+        <item quantity="other">You’ll have %d passes left today.</item>
+    </plurals>
+    <string name="pass_use">Use one pass</string>
+    <string name="pass_keep">Keep it closed</string>
 
     <string name="back">Back</string>
     <string name="next">Continue</string>
@@ -57,7 +69,7 @@
     <string name="apps_search">Search your apps</string>
     <string name="apps_none">No app matches “%1$s”. Check the spelling.</string>
     <string name="apps_none_left">Every app here already has a limit.</string>
-    <string name="apps_always_open">Phone, Messages and Settings always stay open.</string>
+    <string name="apps_always_open">Phone, Messages, Clock and Settings always stay open.</string>
 
     <string name="limit_title">How much %1$s is enough?</string>
     <string name="limit_body">We’ve suggested a start. You can change it any time.</string>
@@ -112,7 +124,7 @@
     <string name="home_working">Blocking is working.</string>
     <string name="change_limit">change its limit</string>
     <string name="row_midnight">Opens at midnight.</string>
-    <string name="row_closed">Closed for now.</string>
+    <string name="row_until">Opens at %1$s.</string>
     <plurals name="row_running">
         <item quantity="one">Open now, %d minute left.</item>
         <item quantity="other">Open now, %d minutes left.</item>
@@ -123,4 +135,87 @@
     </plurals>
     <string name="row_changes">New limit tomorrow.</string>
     <string name="row_ends">Limit ends tomorrow.</string>
+
+    <string name="home">Home</string>
+    <string name="modes">Modes</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="block_now">Block now</string>
+    <string name="home_mode_on">%1$s is on until %2$s</string>
+    <plurals name="home_more">
+        <item quantity="one">and %d more app</item>
+        <item quantity="other">and %d more apps</item>
+    </plurals>
+    <string name="apps_title_many">Which apps should close?</string>
+    <string name="apps_all">Choose all</string>
+    <string name="apps_clear">Clear all</string>
+    <plurals name="apps_done">
+        <item quantity="one">Close %d app</item>
+        <item quantity="other">Close %d apps</item>
+    </plurals>
+
+    <string name="mode_work">Work</string>
+    <string name="mode_study">Study</string>
+    <string name="mode_prayer">Prayer</string>
+    <string name="mode_sleep">Sleep</string>
+    <string name="modes_body">A shut door means the mode is on.</string>
+    <string name="mode_add">Add a mode</string>
+    <string name="mode_not_set">Not set up yet</string>
+    <string name="mode_by_hand">When you start it</string>
+    <string name="mode_on_until">On until %1$s</string>
+    <string name="mode_when">%1$s, %2$s to %3$s</string>
+    <plurals name="mode_closes">
+        <item quantity="one">Closes %d app</item>
+        <item quantity="other">Closes %d apps</item>
+    </plurals>
+    <string name="mode_changes_at">Changes at %1$s</string>
+    <string name="mode_ends_at">Removed at %1$s</string>
+    <string name="mode_new">New mode</string>
+    <string name="mode_edit">Edit mode</string>
+    <string name="mode_name">Name</string>
+    <string name="mode_needs_name">Give it a name to save it.</string>
+    <!-- The placeholders become words the user can tap: days, start, end, apps. -->
+    <string name="mode_sentence">%1$s from %2$s to %3$s, close %4$s.</string>
+    <string name="mode_sentence_by_hand">%1$s, close %2$s.</string>
+    <string name="mode_when_started">When I start it</string>
+    <string name="mode_which_apps">the apps I choose</string>
+    <plurals name="mode_apps">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+    <string name="mode_next_day">It ends the next day.</string>
+    <string name="mode_from">Start at</string>
+    <string name="mode_to">End at</string>
+    <string name="mode_choose_apps">Choose apps</string>
+    <string name="mode_start">Start it now</string>
+    <string name="mode_remove">Remove mode</string>
+    <string name="mode_remove_at">Remove mode at %1$s</string>
+    <string name="mode_waits">%1$s is on, so this change starts when it ends, at %2$s.</string>
+    <string name="days_all">every day</string>
+    <string name="days_weekdays">weekdays</string>
+    <string name="days_weekends">weekends</string>
+    <string name="days_title">Which days?</string>
+    <string name="days_none">With no days, it only runs when you start it.</string>
+
+    <string name="close_title">Close your apps for how long?</string>
+    <string name="close_title_mode">Start %1$s for how long?</string>
+    <string name="close_apps">This closes %1$s.</string>
+    <plurals name="close_apps_more">
+        <item quantity="one">This closes %1$s and %2$d more app.</item>
+        <item quantity="other">This closes %1$s and %2$d more apps.</item>
+    </plurals>
+    <plurals name="close_no_way_back">
+        <item quantity="one">You can’t cut this short, but you have %d emergency pass left today.</item>
+        <item quantity="other">You can’t cut this short, but you have %d emergency passes left today.</item>
+    </plurals>
+    <string name="close_no_passes">You can’t cut this short, and you have no emergency passes left today.</string>
+    <string name="close_start">Close them now</string>
+    <plurals name="minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
 </resources>

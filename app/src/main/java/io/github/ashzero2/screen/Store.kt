@@ -46,6 +46,12 @@ object Store {
         EventLog.add(context, "OPENED $pkg")
     }
 
+    /** The user spent an emergency pass on [pkg]. */
+    fun pass(context: Context, pkg: String) {
+        update(context) { usePass(pkg, it, now(context)) }
+        EventLog.add(context, "PASS $pkg")
+    }
+
     /** Small facts about the service, not the user's rules. */
     fun prefs(context: Context) = context.getSharedPreferences("service", Context.MODE_PRIVATE)!!
 

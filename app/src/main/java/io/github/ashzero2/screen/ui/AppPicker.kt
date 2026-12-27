@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -55,13 +57,21 @@ fun Welcome(apps: List<AppInfo>?, picked: String?, pick: (String) -> Unit, showA
     }
 }
 
-/** The full list. [limited] apps are left out because they already have a limit. */
+/**
+ * The full list. [limited] apps are left out because they already have a limit.
+ * With [picked] it has checkboxes for choosing several, and [done] confirms them.
+ */
 @Composable
-fun AppPicker(apps: List<AppInfo>?, limited: Set<String>, back: () -> Unit, pick: (String) -> Unit) {
+fun AppPicker(
+    apps: List<AppInfo>?, limited: Set<String>, back: () -> Unit, pick: (String) -> Unit,
+    picked: Set<String>? = null, pickAll: (Set<String>) -> Unit = {}, done: () -> Unit = {},
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = apps?.filter { it.pkg !in limited && it.name.contains(query.trim(), ignoreCase = true) }
-    Page(back, scrolls = false) {
-        Title(stringResource(R.string.apps_title), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
+    Page(back, scrolls = false, bottom = {
+        if (picked != null) MainButton(pluralStringResource(R.plurals.apps_done, picked.size, picked.size), done)
+    }) {
+        Title(stringResource(if (picked == null) R.string.apps_title else R.string.apps_title_many), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 16.dp), singleLine = true,
             label = { Text(stringResource(R.string.apps_search)) }, shape = RoundedCornerShape(18.dp),
             textStyle = MaterialTheme.typography.bodyLarge,
@@ -72,9 +82,17 @@ fun AppPicker(apps: List<AppInfo>?, limited: Set<String>, back: () -> Unit, pick
                 Soft(if (query.isBlank()) stringResource(R.string.apps_none_left) else stringResource(R.string.apps_none, query.trim()),
                     Modifier.padding(vertical = 16.dp))
             }
+            if (picked != null && apps != null && query.isBlank()) item {
+                val all = apps.map { it.pkg }.toSet()
+                val every = picked.containsAll(all)
+                QuietButton(stringResource(if (every) R.string.apps_clear else R.string.apps_all), Modifier.offset(x = (-12).dp)) { pickAll(if (every) emptySet() else all) }
+            }
             items(shown.orEmpty(), key = { it.pkg }) { app ->
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(app.pkg) }.heightIn(min = 60.dp),
+                val tap = if (picked == null) Modifier.clickable(role = Role.Button) { pick(app.pkg) }
+                    else Modifier.toggleable(app.pkg in picked, role = Role.Checkbox) { pick(app.pkg) }
+                Row(Modifier.fillMaxWidth().then(tap).heightIn(min = 60.dp),
                     Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    if (picked != null) Checkbox(app.pkg in picked, null)
                     AppIcon(app.pkg)
                     Text(app.name, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
                 }

@@ -1,5 +1,6 @@
 package io.github.ashzero2.screen.core
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -24,23 +25,49 @@ data class Limit(val opens: Int, val minutes: Int) {
 /** A looser limit that takes over on [from]. A null [limit] means the app will have no limit. */
 data class Later(val from: LocalDate, val limit: Limit?)
 
-/** Blocks from [start] to [end]; crosses midnight when end is earlier than start. */
-data class Schedule(val start: LocalTime, val end: LocalTime) {
-    fun contains(t: LocalTime) = when {
-        start == end -> false
-        start < end -> t >= start && t < end
-        else -> t >= start || t < end
+/**
+ * A named set of apps that close together, on [days] from [start] to [end].
+ * With no days it only runs when the user starts it. An end at or before the start means the next day.
+ */
+data class Mode(
+    val id: Int, val name: String, val apps: Set<String>,
+    val days: Set<DayOfWeek>, val start: LocalTime, val end: LocalTime,
+) {
+    /** When the scheduled run that includes [t] ends, or null if the mode is off then. */
+    fun endOfRunAt(t: LocalDateTime): LocalDateTime? {
+        val today = t.toLocalDate()
+        return listOf(today, today.minusDays(1)).filter { it.dayOfWeek in days }.firstNotNullOfOrNull { day ->
+            val ends = (if (end > start) day else day.plusDays(1)).atTime(end)
+            ends.takeIf { t >= day.atTime(start) && t < ends }
+        }
     }
 }
+
+/** A looser version of a mode that takes over at [from], when the current run ends. Null removes the mode. */
+data class LaterMode(val from: LocalDateTime, val mode: Mode?)
+
+/** Closed by hand until a set time. [mode] is 0 for Block now. The apps are fixed at the start, so later edits can't free them. */
+data class Timed(val mode: Int, val name: String, val apps: Set<String>, val until: Deadline)
+
+/** Something that keeps [apps] closed right now. [mode] is 0 for Block now. */
+data class Closure(val mode: Int, val name: String, val apps: Set<String>, val until: LocalDateTime)
+
+const val PASSES_A_DAY = 2
+const val PASS_MINUTES = 5
 
 data class State(
     val limits: Map<String, Limit> = emptyMap(),
     val later: Map<String, Later> = emptyMap(),
-    val schedule: Schedule? = null,
-    val blockNow: Deadline? = null,
+    val modes: Map<Int, Mode> = emptyMap(),
+    val laterModes: Map<Int, LaterMode> = emptyMap(),
+    val timed: List<Timed> = emptyList(),
     val opensDay: LocalDate? = null,
     val opens: Map<String, Int> = emptyMap(),
     val grants: Map<String, Deadline> = emptyMap(),
+    /** Passes spent on [opensDay]. */
+    val passesUsed: Int = 0,
+    /** Apps an emergency pass is holding open. */
+    val passes: Map<String, Deadline> = emptyMap(),
 ) {
     /** The limits in force today, with every change that has come due. */
     fun limitsOn(today: LocalDate): Map<String, Limit> {
@@ -49,6 +76,20 @@ data class State(
         else (limits - due.keys) + due.mapNotNull { (pkg, l) -> l.limit?.let { pkg to it } }
     }
 
+    fun modesAt(t: LocalDateTime): Map<Int, Mode> {
+        val due = laterModes.filterValues { it.from <= t }
+        return if (due.isEmpty()) modes
+        else (modes - due.keys) + due.mapNotNull { (id, l) -> l.mode?.let { id to it } }
+    }
+
+    /** Everything that is closing apps right now: started by hand or by a schedule. */
+    fun closures(now: Now): List<Closure> =
+        timed.filter { it.until.remaining(now) > 0 }
+            .map { Closure(it.mode, it.name, it.apps, now.local.plusNanos(it.until.remaining(now) * 1_000_000)) } +
+            modesAt(now.local).values.mapNotNull { m -> m.endOfRunAt(now.local)?.let { Closure(m.id, m.name, m.apps, it) } }
+
+    fun passesLeft(now: Now) = PASSES_A_DAY - (if (opensDay == now.local.toLocalDate()) passesUsed else 0)
+
     fun opensUsed(pkg: String, now: Now) = if (opensDay == now.local.toLocalDate()) opens[pkg] ?: 0 else 0
 }
 
@@ -56,29 +97,32 @@ sealed interface Decision {
     data object Allow : Decision
     /** The user may still choose to open the app. */
     data class Pause(val used: Int, val limit: Limit) : Decision
-    data class Block(val reason: Reason) : Decision
+    /** [by] is what closed the app, or null when today's opens are used up. */
+    data class Block(val by: Closure?) : Decision
 }
 
-enum class Reason { BLOCK_NOW, SCHEDULE, NO_OPENS_LEFT }
-
-/** The strictest rule wins, so Block Now and schedules override a session that is already running. */
+/** Only an emergency pass beats a closed door. Modes and Block now override a session that is already running. */
 fun decide(pkg: String, state: State, now: Now): Decision {
-    val limit = state.limitsOn(now.local.toLocalDate())[pkg] ?: return Decision.Allow
-    if ((state.blockNow?.remaining(now) ?: 0) > 0) return Decision.Block(Reason.BLOCK_NOW)
-    if (state.schedule?.contains(now.local.toLocalTime()) == true) return Decision.Block(Reason.SCHEDULE)
-    if ((state.grants[pkg]?.remaining(now) ?: 0) > 0) return Decision.Allow
+    val today = now.local.toLocalDate()
+    if ((state.passes[pkg]?.remaining(now) ?: 0) > 0) return Decision.Allow
+    val closed = state.closures(now).filter { pkg in it.apps }.maxByOrNull { it.until }
+    val limit = state.limitsOn(today)[pkg]
+    val running = (state.grants[pkg]?.remaining(now) ?: 0) > 0
     val used = state.opensUsed(pkg, now)
-    return if (used >= limit.opens) Decision.Block(Reason.NO_OPENS_LEFT) else Decision.Pause(used, limit)
+    // Name whichever keeps the app closed longest, so the door never promises a time that isn't true.
+    val spent = limit != null && !running && used >= limit.opens
+    if (spent && (closed == null || closed.until < today.plusDays(1).atStartOfDay())) return Decision.Block(null)
+    if (closed != null) return Decision.Block(closed)
+    return if (limit == null || running) Decision.Allow else Decision.Pause(used, limit)
 }
 
 /** Spends one open and starts a session. Does nothing unless the app is currently at the pause step. */
 fun openApp(pkg: String, state: State, now: Now): State {
     val pause = decide(pkg, state, now) as? Decision.Pause ?: return state
     val today = now.local.toLocalDate()
-    val opens = if (state.opensDay == today) state.opens else emptyMap()
-    return state.copy(
-        opensDay = today,
-        opens = opens + (pkg to pause.used + 1),
+    val fresh = state.countsFor(today)
+    return fresh.copy(
+        opens = fresh.opens + (pkg to pause.used + 1),
         grants = state.grants + (pkg to Deadline.after(now, pause.limit.minutes * 60_000L)),
     )
 }
@@ -101,5 +145,44 @@ fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
         mustWait(pkg, to, state, now) -> state.copy(limits = limits, later = later + (pkg to Later(today.plusDays(1), to)))
         to == null -> state.copy(limits = limits - pkg, later = later)
         else -> state.copy(limits = limits + (pkg to to), later = later)
+    }
+}
+
+/** Clears yesterday's counts. */
+private fun State.countsFor(today: LocalDate) =
+    if (opensDay == today) this else copy(opensDay = today, opens = emptyMap(), passesUsed = 0)
+
+/** Opens a closed app for a few minutes. Does nothing if the app isn't closed or no pass is left. */
+fun usePass(pkg: String, state: State, now: Now): State {
+    if (decide(pkg, state, now) !is Decision.Block || state.passesLeft(now) <= 0) return state
+    val fresh = state.countsFor(now.local.toLocalDate())
+    return fresh.copy(passesUsed = fresh.passesUsed + 1,
+        passes = fresh.passes + (pkg to Deadline.after(now, PASS_MINUTES * 60_000L)))
+}
+
+/** Closes a mode's apps for [minutes], or every app with a limit when [mode] is null. It can't be cut short. */
+fun closeFor(minutes: Int, mode: Mode?, state: State, now: Now): State = state.copy(
+    timed = state.timed.filter { it.until.remaining(now) > 0 } + Timed(mode?.id ?: 0, mode?.name.orEmpty(),
+        mode?.apps ?: state.limitsOn(now.local.toLocalDate()).keys, Deadline.after(now, minutes * 60_000L)))
+
+/**
+ * When a change to mode [id] can start, or null for at once. Only a change that would free an app
+ * or end the current run sooner has to wait, and only until that run ends. A null [to] removes the mode.
+ */
+fun modeWaitsUntil(id: Int, to: Mode?, state: State, now: Now): LocalDateTime? {
+    val current = state.modesAt(now.local)[id] ?: return null
+    val ends = current.endOfRunAt(now.local) ?: return null
+    val newEnd = to?.endOfRunAt(now.local)
+    return ends.takeIf { newEnd == null || newEnd < ends || !to.apps.containsAll(current.apps) }
+}
+
+fun changeMode(id: Int, to: Mode?, state: State, now: Now): State {
+    val modes = state.modesAt(now.local)
+    val later = state.laterModes.filterValues { it.from > now.local } - id
+    val wait = modeWaitsUntil(id, to, state, now)
+    return when {
+        wait != null -> state.copy(modes = modes, laterModes = later + (id to LaterMode(wait, to)))
+        to == null -> state.copy(modes = modes - id, laterModes = later)
+        else -> state.copy(modes = modes + (id to to), laterModes = later)
     }
 }

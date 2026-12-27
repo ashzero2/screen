@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -22,11 +23,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Everything the screens show, read together so they never disagree. */
 private data class Snapshot(val state: State, val now: Now, val usage: Boolean, val overlay: Boolean) {
     val blocking get() = usage && overlay
 }
+
+/** Keeps an unsaved mode through rotation. */
+private val modeSaver = Saver<Mode?, String>({ it?.toJson()?.toString().orEmpty() }, { if (it.isEmpty()) null else JSONObject(it).toMode() })
 
 class MainActivity : ComponentActivity() {
     private lateinit var snapshot: MutableState<Snapshot>
@@ -55,7 +60,9 @@ class MainActivity : ComponentActivity() {
         snapshot.value = read()
     }
 
-    /** The open screens, newest last: "welcome", "apps", "limit:<package>", "access", "ready:<package>", "home". */
+    /**
+     * The open screens, newest last: "welcome", "apps", "limit:<package>", "access", "ready:<package>",
+     * "home", "modes", "mode", "modeApps", "closeFor:<mode id, or 0 for Block now>". */
     @Composable
     private fun Screens(s: Snapshot) {
         val context = LocalContext.current
@@ -66,7 +73,11 @@ class MainActivity : ComponentActivity() {
         var stack by rememberSaveable { mutableStateOf(listOf(if (setUp) "home" else if (limits.isEmpty()) "welcome" else "access")) }
         var picked by rememberSaveable { mutableStateOf<String?>(null) }
         val apps by produceState<List<AppInfo>?>(null) { value = withContext(Dispatchers.IO) { limitableApps(context) } }
-        val names = remember(limits.keys) { limits.keys.filter(::isInstalled).associateWith { appLabel(context, it) } }
+        val closed = s.state.closures(s.now).flatMap { it.apps }.toSet()
+        val names = remember(limits.keys, closed) { (limits.keys + closed).filter(::isInstalled).associateWith { appLabel(context, it) } }
+        var draft by rememberSaveable(stateSaver = modeSaver) { mutableStateOf<Mode?>(null) }
+        val saved = s.state.modesAt(s.now.local)
+        val suggested = suggestedModes()
 
         fun go(to: String) { stack = stack + to }
         fun back() { stack = stack.dropLast(1) }
@@ -74,13 +85,14 @@ class MainActivity : ComponentActivity() {
             if (!setUp) { setUp = true; prefs.edit().putBoolean("setUp", true).apply() }
             stack = listOf("home")
         }
+        fun tab(to: String) { stack = if (to == "home") listOf("home") else listOf("home", to) }
         BackHandler(stack.size > 1) { back() }
 
         val at = stack.last()
         val pkg = at.substringAfter(':', "")
         when (at.substringBefore(':')) {
             "welcome" -> Welcome(apps, picked, { picked = it }, { go("apps") }, { go("limit:$it") })
-            "apps" -> AppPicker(apps, limits.keys, ::back) { if (setUp) go("limit:$it") else { picked = it; back() } }
+            "apps" -> AppPicker(apps, limits.keys, ::back, { if (setUp) go("limit:$it") else { picked = it; back() } })
             "limit" -> LimitScreen(appLabel(context, pkg), limits[pkg], { mustWait(pkg, it, s.state, s.now) }, ::back,
                 save = { limit ->
                     change { changeLimit(pkg, limit, it, now(context)) }
@@ -92,7 +104,33 @@ class MainActivity : ComponentActivity() {
                 if (setUp || first == null) home() else stack = listOf("ready:$first")
             } else Access(!s.usage, { openPermission(!s.usage) }, ::openAppInfo, ::home)
             "ready" -> Ready(appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
-            "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") })
+            "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
+                { go("closeFor:0") }) { Tabs(false, ::tab) }
+            "modes" -> ModesScreen(s.state, s.now, { id ->
+                draft = saved[id] ?: suggested.find { it.id == id }
+                    ?: suggested[1].copy(id = maxOf(FIRST_OWN_MODE, (saved.keys.maxOrNull() ?: 0) + 1), name = "")
+                go("mode")
+            }) { Tabs(true, ::tab) }
+            "mode" -> draft?.let { d ->
+                ModeScreen(d, saved[d.id], s.state, s.now, ::back, { draft = it }, { go("modeApps") },
+                    save = { change { changeMode(d.id, d.copy(name = d.name.trim()), it, now(context)) }; back() },
+                    start = { go("closeFor:${d.id}") },
+                    remove = { change { changeMode(d.id, null, it, now(context)) }; back() })
+            }
+            "modeApps" -> draft?.let { d ->
+                AppPicker(apps, emptySet(), ::back, { draft = d.copy(apps = if (it in d.apps) d.apps - it else d.apps + it) },
+                    d.apps, { draft = d.copy(apps = it) }, ::back)
+            }
+            "closeFor" -> {
+                val mode = saved[pkg.toInt()]
+                val labels = remember(mode, limits.keys) {
+                    (mode?.apps ?: limits.keys).filter(::isInstalled).map { appLabel(context, it) }.sortedBy { it.lowercase() }
+                }
+                CloseFor(mode, labels, s.state.passesLeft(s.now), ::back) { minutes ->
+                    change { closeFor(minutes, mode, it, now(context)) }
+                    home()
+                }
+            }
         }
     }
 
