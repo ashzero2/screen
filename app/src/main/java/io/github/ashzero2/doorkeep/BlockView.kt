@@ -24,6 +24,7 @@ import android.widget.TextView
 import io.github.ashzero2.doorkeep.core.*
 import io.github.ashzero2.doorkeep.ui.MOST_PIECES
 import io.github.ashzero2.doorkeep.ui.keeperHeight
+import io.github.ashzero2.doorkeep.ui.tint
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -70,6 +71,7 @@ class BlockView(
     private var shownAt = 0L
     private var askingForPass = false
     private var openButton: Button? = null
+    private val wallpaper = Store.state(context).wallpaper
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -78,8 +80,10 @@ class BlockView(
         }
     }
 
+    private fun tint(id: Int) = context.tint(id, wallpaper)
+
     init {
-        setBackgroundColor(context.getColor(R.color.ground))
+        setBackgroundColor(tint(R.color.ground))
         show()
     }
 
@@ -214,7 +218,7 @@ class BlockView(
             setPadding(0, dp(12), 0, dp(if (w.bar == null) 24 else 14))
         })
         w.bar?.let { b ->
-            content.addView(BarView(context, b.part, b.pieces), LinearLayout.LayoutParams(MATCH_PARENT, dp(10)))
+            content.addView(BarView(context, b.part, b.pieces, tint(R.color.time), tint(R.color.track)), LinearLayout.LayoutParams(MATCH_PARENT, dp(10)))
             b.ends?.let { (from, to) ->
                 content.addView(LinearLayout(context).apply {
                     setPadding(0, dp(4), 0, 0)
@@ -226,7 +230,7 @@ class BlockView(
         w.reason?.let { (label, words) ->
             content.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(context.getColor(R.color.surface)) }
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(tint(R.color.surface)) }
                 setPadding(dp(16), dp(12), dp(16), dp(14))
                 addView(text(label, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
                 addView(text(words, 22f, R.color.ink, R.font.familjen_grotesk, 600))
@@ -265,13 +269,13 @@ class BlockView(
         TextView(context).apply { text = value; textSize = size; style(color, font, weight) }
 
     private fun TextView.style(color: Int, font: Int, weight: Int) {
-        setTextColor(context.getColor(color))
+        setTextColor(tint(color))
         typeface = resources.getFont(font)
         fontVariationSettings = "'wght' $weight"
     }
 
     private fun button(value: String, filled: Boolean, action: () -> Unit) = Button(context).apply {
-        val ink = context.getColor(R.color.ink)
+        val ink = tint(R.color.ink)
         text = value
         textSize = 19f
         isAllCaps = false
@@ -284,7 +288,7 @@ class BlockView(
             if (filled) setColor(ink) else setStroke(dp(2), ink)
         }
         val mask = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.WHITE) }
-        val press = context.getColor(if (filled) R.color.ground else R.color.ink)
+        val press = tint(if (filled) R.color.ground else R.color.ink)
         background = RippleDrawable(ColorStateList.valueOf(press and 0x33FFFFFF), shape, mask)
         setOnClickListener { action() }
     }
@@ -296,7 +300,7 @@ class BlockView(
 
 /** How much is used. Decorative: the words above it say the same. */
 @SuppressLint("ViewConstructor")
-private class BarView(context: Context, private val part: Float, pieces: Int) : View(context) {
+private class BarView(context: Context, private val part: Float, pieces: Int, private val time: Int, private val track: Int) : View(context) {
     private val pieces = if (pieces > MOST_PIECES) 1 else pieces
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -309,9 +313,9 @@ private class BarView(context: Context, private val part: Float, pieces: Int) : 
         for (i in 0 until pieces) {
             val x = i * (wide + gap)
             val fill = if (pieces == 1) part.coerceIn(0f, 1f) else if (i < Math.round(part * pieces)) 1f else 0f
-            paint.color = context.getColor(R.color.track)
+            paint.color = track
             canvas.drawRoundRect(x, 0f, x + wide, height.toFloat(), 4 * unit, 4 * unit, paint)
-            paint.color = context.getColor(R.color.time)
+            paint.color = time
             if (fill > 0) canvas.drawRoundRect(x, 0f, x + (wide * fill).coerceAtLeast(6 * unit), height.toFloat(), 4 * unit, 4 * unit, paint)
         }
     }

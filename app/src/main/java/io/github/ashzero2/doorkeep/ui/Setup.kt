@@ -1,37 +1,52 @@
 package io.github.ashzero2.doorkeep.ui
 
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.ashzero2.doorkeep.R
 import io.github.ashzero2.doorkeep.core.Limit
 import io.github.ashzero2.doorkeep.core.savedAWeek
 
-private val OPENS = (1..10) + listOf(15, 20, 25, 30, 40, 50)
-private val MINUTES = (1..5) + listOf(10, 15, 20, 25, 30, 45, 60)
-private val DAILY = listOf(5, 10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240)
+/** The buttons move by this much. Any other number can be typed. */
+private const val STEP = 5
+private const val MOST_OPENS = 100
+private const val MOST_MINUTES = 180
+private const val MOST_DAILY = 720
 private val SUGGESTED = Limit(10, 5)
 private const val SUGGESTED_DAILY = 30
 
@@ -46,39 +61,43 @@ fun LimitScreen(name: String?, current: Limit?, average: Map<String, Long>, wait
     var opens by rememberSaveable { mutableIntStateOf((current?.takeIf { !it.daily } ?: SUGGESTED).opens) }
     var minutes by rememberSaveable { mutableIntStateOf((current?.takeIf { !it.daily } ?: SUGGESTED).minutes) }
     var total by rememberSaveable { mutableIntStateOf(current?.takeIf { it.daily }?.minutes ?: SUGGESTED_DAILY) }
-    val choice = if (daily) Limit(0, total) else Limit(opens, minutes)
+    // Zero is a box that has been emptied to type a new number.
+    val ready = if (daily) total > 0 else opens > 0 && minutes > 0
+    val choice = if (daily) Limit(0, total.coerceAtLeast(1)) else Limit(opens.coerceAtLeast(1), minutes.coerceAtLeast(1))
     Page(back, bottom = {
-        val saved = (savedAWeek(average, choice) / 60_000).toInt()
-        val line = when {
-            saved >= 30 -> stringResource(R.string.limit_saves, duration(saved / 30 * 30))
-            daily -> null
-            else -> stringResource(R.string.limit_total, duration(choice.mostMinutes))
-        }
-        if (line != null) Text(line, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
         if (current != null && choice != current && waits(choice)) Soft(stringResource(R.string.limit_waits, name.orEmpty()), Modifier.fillMaxWidth())
-        Spacer(Modifier.height(2.dp))
-        MainButton(stringResource(if (current == null) R.string.limit_use else R.string.save)) { save(choice) }
+        MainButton(stringResource(if (current == null) R.string.limit_use else R.string.save), ready) { save(choice) }
         if (current != null) QuietButton(stringResource(if (waits(null)) R.string.limit_remove_later else R.string.limit_remove), onClick = remove)
     }) {
-        val compact = isCompact()
-        val gap = if (compact) 12.dp else 28.dp
-        Title(if (name == null) stringResource(R.string.limit_title_many) else stringResource(R.string.limit_title, name), style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
-        if (current == null) Soft(stringResource(R.string.limit_body), Modifier.padding(top = 12.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp).background(colorResource(R.color.surface), RoundedCornerShape(16.dp)).padding(4.dp).selectableGroup()) {
+        val gap = if (isCompact()) 10.dp else 16.dp
+        Title(if (name == null) stringResource(R.string.limit_title_many) else stringResource(R.string.limit_title, name), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
+        Row(Modifier.fillMaxWidth().padding(top = gap).background(tint(R.color.surface), RoundedCornerShape(16.dp)).padding(4.dp).selectableGroup()) {
             Choice(!daily, stringResource(R.string.limit_by_opens)) { daily = false }
             Choice(daily, stringResource(R.string.limit_by_day)) { daily = true }
         }
         Spacer(Modifier.height(gap))
-        if (daily) Stepper(total, stringResource(R.string.minutes_a_day), R.string.fewer_minutes, R.string.more_minutes, DAILY) { total = it(total) }
-        else Stepper(opens, pluralStringResource(R.plurals.opens_a_day, opens), R.string.fewer_opens, R.string.more_opens, OPENS) { opens = it(opens) }
-        if (!daily) Spacer(Modifier.height(gap))
-        if (!daily) Stepper(minutes, pluralStringResource(R.plurals.minutes_each, minutes), R.string.fewer_minutes, R.string.more_minutes, MINUTES) { minutes = it(minutes) }
-        // What the choice does to an ordinary day.
+        if (daily) Stepper(total, stringResource(R.string.minutes_a_day), R.string.fewer_minutes, R.string.more_minutes, MOST_DAILY) { total = it(total) }
+        else {
+            Stepper(opens, pluralStringResource(R.plurals.opens_a_day, opens), R.string.fewer_opens, R.string.more_opens, MOST_OPENS) { opens = it(opens) }
+            Spacer(Modifier.height(10.dp))
+            Stepper(minutes, pluralStringResource(R.plurals.minutes_each, minutes), R.string.fewer_minutes, R.string.more_minutes, MOST_MINUTES) { minutes = it(minutes) }
+        }
+        // What the choice does to an ordinary day: the part that is left, over the day as it is now.
         val usual = (average.values.sum() / 60_000).toInt()
-        if (usual > 0) {
-            val after = usual - (savedAWeek(average, choice) / 7 / 60_000).toInt()
-            Bar(stringResource(R.string.limit_usual), duration(usual), 1f, colorResource(R.color.track), Modifier.padding(top = gap))
-            Bar(stringResource(R.string.limit_after), duration(after), after / usual.toFloat(), colorResource(R.color.time), Modifier.padding(top = 10.dp))
+        val saved = (savedAWeek(average, choice) / 60_000).toInt()
+        Column(Modifier.padding(top = gap + 4.dp).semantics(mergeDescendants = true) {}) {
+            if (usual > 0) {
+                val after = usual - saved / 7
+                FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.limit_after, duration(after)), Modifier.padding(end = 12.dp), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
+                    Soft(stringResource(R.string.limit_usual, duration(usual)))
+                }
+                TimeBar(after / usual.toFloat(), Modifier.padding(top = 6.dp, bottom = 8.dp), 20.dp)
+            }
+            when {
+                saved >= 30 -> Soft(stringResource(R.string.limit_saves, duration(saved / 30 * 30)))
+                !daily -> Soft(stringResource(R.string.limit_total, duration(choice.mostMinutes)))
+            }
         }
     }
 }
@@ -90,31 +109,50 @@ private fun RowScope.Choice(on: Boolean, text: String, pick: () -> Unit) =
         Text(text, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
     }
 
+/** A number that can be typed, with buttons for the common ones. */
 @Composable
-private fun Stepper(value: Int, unit: String, fewer: Int, more: Int, steps: List<Int>, change: ((Int) -> Int) -> Unit) {
+private fun Stepper(value: Int, unit: String, fewer: Int, more: Int, most: Int, change: ((Int) -> Int) -> Unit) {
+    val ink = MaterialTheme.colorScheme.onBackground
+    val focus = LocalFocusManager.current
     @Composable
-    fun step(icon: Int, label: Int, next: (Int) -> Int?) {
-        val enabled = next(value) != null
+    fun step(icon: Int, label: Int, enabled: Boolean, next: (Int) -> Int) {
         // Steps from the latest value, not the drawn one, so quick taps all count.
-        OutlinedIconButton({ change { next(it) ?: it } }, Modifier.size(60.dp), enabled = enabled,
-            shape = RoundedCornerShape(16.dp), border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 1f else 0.3f))) {
-            Icon(painterResource(icon), stringResource(label), tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 1f else 0.3f))
+        FilledIconButton({ focus.clearFocus(); change(next) }, Modifier.size(56.dp), enabled, RoundedCornerShape(16.dp),
+            IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.background, ink, MaterialTheme.colorScheme.background, ink.copy(alpha = 0.3f))) {
+            Icon(painterResource(icon), stringResource(label))
         }
     }
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        step(R.drawable.ic_minus, fewer) { v -> steps.lastOrNull { it < v } }
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$value", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.displaySmall)
-            Soft(unit)
+    var typed by remember { mutableStateOf(TextFieldValue("$value")) }
+    if ((typed.text.toIntOrNull() ?: 0) != value) typed = TextFieldValue("$value")
+    Row(Modifier.fillMaxWidth().background(tint(R.color.surface), RoundedCornerShape(20.dp)).padding(8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        // Always to the next multiple, so 7 goes to 5 or 10.
+        step(R.drawable.ic_minus, fewer, value > 1) { v -> ((v - 1) / STEP * STEP).coerceAtLeast(1) }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicTextField(typed, { new ->
+                val number = new.text.filter(Char::isDigit).take(3).toIntOrNull()?.coerceAtMost(most) ?: 0
+                val text = if (number == 0) "" else "$number"
+                typed = new.copy(text, if (text == new.text) new.selection else TextRange(text.length))
+                change { number }
+            }, Modifier.width(IntrinsicSize.Min).widthIn(min = 72.dp).semantics { contentDescription = unit }
+                // Tapping the number selects it, so typing replaces it.
+                .onFocusChanged { if (it.isFocused) typed = typed.copy(selection = TextRange(0, typed.text.length)) },
+                textStyle = MaterialTheme.typography.headlineLarge.copy(ink, textAlign = TextAlign.Center), singleLine = true, cursorBrush = SolidColor(tint(R.color.time)),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
+                decorationBox = { field ->
+                    // The line says the number can be typed.
+                    val line = tint(R.color.time)
+                    Box(Modifier.drawBehind { drawRect(line, Offset(size.width / 2 - 22.dp.toPx(), size.height - 2.dp.toPx()), Size(44.dp.toPx(), 2.dp.toPx())) }, Alignment.Center) { field() }
+                })
+            Soft(unit, Modifier.clearAndSetSemantics {}, MaterialTheme.typography.bodySmall)
         }
-        step(R.drawable.ic_plus, more) { v -> steps.firstOrNull { it > v } }
+        step(R.drawable.ic_plus, more, value < most) { v -> ((v / STEP + 1) * STEP).coerceAtMost(most) }
     }
 }
 
 /** Usage access, asked on its own because the guess can't be checked without it. */
 @Composable
 fun Access(openSettings: () -> Unit, openAppInfo: () -> Unit, notNow: () -> Unit) = Page(bottom = {
-    MainButton(stringResource(R.string.open_settings), openSettings)
+    MainButton(stringResource(R.string.open_settings), onClick = openSettings)
     QuietButton(stringResource(R.string.not_now), onClick = notNow)
 }) {
     Title(stringResource(R.string.usage_title), Modifier.padding(top = 24.dp))
@@ -122,10 +160,10 @@ fun Access(openSettings: () -> Unit, openAppInfo: () -> Unit, notNow: () -> Unit
     Text(stringResource(R.string.find_row, stringResource(R.string.app_name)),
         Modifier.padding(top = 32.dp, bottom = 12.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
     // A picture of the switch to look for. People will tap it, so it goes to the same place as the button.
-    Surface(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = openSettings), color = colorResource(R.color.surface)) {
+    Surface(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = openSettings), color = tint(R.color.surface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.app_name), Modifier.weight(1f), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
-            Switch(true, null, colors = SwitchDefaults.colors(checkedTrackColor = colorResource(R.color.time), checkedThumbColor = MaterialTheme.colorScheme.background))
+            Switch(true, null)
         }
     }
     Stuck(openAppInfo)
@@ -142,44 +180,56 @@ private fun Stuck(openAppInfo: () -> Unit) {
     } else QuietButton(stringResource(R.string.stuck), Modifier.padding(top = 8.dp).offset(x = (-12).dp)) { stuck = true }
 }
 
-/** Everything blocking needs from Android, in one list that ticks itself. [works] is true once blocking can start. */
+/**
+ * Everything blocking needs from Android, on one page that ticks itself. The reasons are behind an info button so that nothing is pushed off the screen.
+ * [works] is true once blocking can start. [back] is null during setup.
+ */
 @Composable
-fun Checklist(needs: List<Need>, works: Boolean, openAppInfo: () -> Unit, done: () -> Unit, maker: String = Build.MANUFACTURER) = Page(bottom = {
-    if (works) MainButton(stringResource(R.string.next), done) else QuietButton(stringResource(R.string.not_now), onClick = done)
+fun Checklist(needs: List<Need>, works: Boolean, openAppInfo: () -> Unit, manualDone: () -> Unit, back: (() -> Unit)?, done: () -> Unit) = Page(back, bottom = {
+    if (works || back != null) MainButton(stringResource(if (back == null) R.string.next else R.string.done), onClick = done) else QuietButton(stringResource(R.string.not_now), onClick = done)
 }) {
-    if (!isCompact()) KeeperArt(Keeper.WATCHING, roomForKeeper() / 2, Modifier.padding(bottom = 12.dp))
-    Title(stringResource(R.string.needs_title))
+    var about by rememberSaveable { mutableIntStateOf(-1) }
+    Title(stringResource(R.string.needs_title), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
     val on = needs.count { it.on }
-    Text(stringResource(R.string.needs_done, on, needs.size), Modifier.padding(top = 14.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.needs_done, on, needs.size), Modifier.padding(top = 10.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
     PieceBar(on, needs.size)
-    Spacer(Modifier.height(16.dp))
-    needs.forEach { need ->
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().then(if (need.on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clickable(role = Role.Button, onClick = need.open)).padding(vertical = 14.dp),
-            Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(need.title), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
-                Soft(stringResource(need.body), style = MaterialTheme.typography.bodySmall)
+    Group(Modifier.padding(top = 16.dp)) {
+        needs.forEachIndexed { i, need ->
+            val act = if (need.manual) ({ about = i }) else need.open
+            GroupRow(need.icon, need.title, if (need.on) "" else need.hint, if (need.on) null else act) {
+                IconButton({ about = i }, Modifier.width(40.dp).offset(x = 6.dp)) { Icon(painterResource(R.drawable.ic_info), stringResource(R.string.why, need.title), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (need.on) Icon(painterResource(R.drawable.ic_check), stringResource(R.string.on), Modifier.size(30.dp), tint(R.color.time))
+                else Tag(stringResource(if (need.manual) R.string.show else R.string.allow), MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)
             }
-            if (need.on) IsOn()
-            else Text(stringResource(R.string.allow), Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
-                MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium)
         }
     }
-    if (!works) Stuck(openAppInfo)
-    // These phones have a switch of their own that apps can't see or open, so it can only be described.
-    if (maker.lowercase() in listOf("oppo", "oneplus", "realme")) {
-        HorizontalDivider()
-        Text(stringResource(R.string.oppo_title), Modifier.padding(top = 14.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
-        Soft(stringResource(R.string.oppo_body), Modifier.padding(top = 2.dp), MaterialTheme.typography.bodySmall)
-        QuietButton(stringResource(R.string.stuck_open), Modifier.offset(x = (-12).dp), openAppInfo)
+    if (!works && Build.VERSION.SDK_INT >= 33) QuietButton(stringResource(R.string.stuck), Modifier.offset(x = (-12).dp)) { about = needs.size }
+    val close = { about = -1 }
+    val need = needs.getOrNull(about)
+    when {
+        need != null && need.manual && !need.on -> Why(need.title, need.info, close, R.string.stuck_open, openAppInfo, R.string.manual_done) { manualDone(); close() }
+        need != null && !need.on -> Why(need.title, need.info, close, R.string.allow, { close(); need.open() })
+        need != null -> Why(need.title, need.info, close, R.string.done, close)
+        about == needs.size -> Why(stringResource(R.string.stuck), stringResource(R.string.stuck_steps), close, R.string.stuck_open, openAppInfo)
     }
 }
 
+/** Says why something is needed or how to do it, and offers to do it. */
+@Composable
+private fun Why(title: String, text: String, close: () -> Unit, action: Int, act: () -> Unit, other: Int = R.string.cancel, orElse: () -> Unit = close) = AlertDialog(close,
+    confirmButton = { QuietButton(stringResource(action), onClick = act) },
+    dismissButton = if (action == R.string.done) null else ({ QuietButton(stringResource(other), onClick = orElse) }),
+    title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+    text = { Text(text, Modifier.scrollable(), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium) },
+    containerColor = MaterialTheme.colorScheme.background)
+
+/** The name to show for phones whose maker added a battery setting that apps can't see or open. */
+fun makerWithBattery(maker: String) = listOf("OPPO", "OnePlus", "realme").find { it.equals(maker, ignoreCase = true) }
+
 @Composable
 fun Ready(called: String, name: String, open: () -> Unit, home: () -> Unit) = Page(bottom = {
-    MainButton(stringResource(R.string.ready_open, name), open)
+    MainButton(stringResource(R.string.ready_open, name), onClick = open)
     QuietButton(stringResource(R.string.ready_home), onClick = home)
 }) {
     KeeperArt(Keeper.HAPPY, roomForKeeper())

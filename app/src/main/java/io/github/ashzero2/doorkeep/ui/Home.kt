@@ -19,7 +19,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -47,7 +46,7 @@ sealed interface Note {
 @Composable
 private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
-    Surface(Modifier.fillMaxWidth().padding(top = 20.dp), RoundedCornerShape(16.dp), colorResource(R.color.surface)) {
+    Surface(Modifier.fillMaxWidth().padding(top = 20.dp), RoundedCornerShape(16.dp), tint(R.color.surface)) {
         Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
             Text(when (note) {
                 is Note.Stopped -> {
@@ -79,8 +78,8 @@ private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
 /** Today's time, with a bar for every hour. [hours] is null while loading. [usual] is an ordinary day in minutes, or 0 when unknown. */
 @Composable
 private fun Today(name: String, hours: List<Long>?, usual: Int, mood: Keeper) {
-    val white = colorResource(R.color.white)
-    val soft = colorResource(R.color.header_soft)
+    val white = tint(R.color.white)
+    val soft = tint(R.color.header_soft)
     val small = MaterialTheme.typography.bodySmall
     val total = (hours.orEmpty().sum() / 60_000).toInt()
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
@@ -91,8 +90,8 @@ private fun Today(name: String, hours: List<Long>?, usual: Int, mood: Keeper) {
         }
         KeeperArt(mood, (roomForKeeper() * 0.45f).toInt())
     }
-    val accent = colorResource(R.color.accent)
-    val line = colorResource(R.color.header_line)
+    val accent = tint(R.color.accent)
+    val line = tint(R.color.header_line)
     val busiest = hours?.withIndex()?.maxByOrNull { it.value }?.takeIf { it.value >= 60_000 }
     val spoken = busiest?.let { stringResource(R.string.home_busiest, hour(it.index), duration((it.value / 60_000).toInt())) }.orEmpty()
     Canvas(Modifier.padding(top = 14.dp).fillMaxWidth().height(56.dp).semantics { contentDescription = spoken }) {
@@ -164,9 +163,9 @@ fun Home(
     val header: (@Composable ColumnScope.() -> Unit)? = if (blocking) ({ Today(state.name, hours, usual, mood) }) else null
     Page(nav = nav, header = header, bottom = {
         when {
-            !blocking -> MainButton(stringResource(R.string.home_fix), fix)
-            limits.isEmpty() -> MainButton(stringResource(R.string.home_add), add)
-            closures.none { it.mode == 0 } -> MainButton(stringResource(R.string.block_now), blockNow)
+            !blocking -> MainButton(stringResource(R.string.home_fix), onClick = fix)
+            limits.isEmpty() -> MainButton(stringResource(R.string.home_add), onClick = add)
+            closures.none { it.mode == 0 } -> MainButton(stringResource(R.string.block_now), onClick = blockNow)
         }
         if (blocking && limits.isNotEmpty()) Soft(stringResource(R.string.home_working), Modifier.fillMaxWidth(), MaterialTheme.typography.bodySmall)
     }) {
@@ -199,7 +198,7 @@ fun Home(
         }
         if (limits.isNotEmpty() || !blocking) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = add).heightIn(min = 60.dp).padding(vertical = 9.dp),
             Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).background(colorResource(R.color.surface), RoundedCornerShape(11.dp)), Alignment.Center) {
+            Box(Modifier.size(36.dp).background(tint(R.color.surface), RoundedCornerShape(11.dp)), Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(22.dp), MaterialTheme.colorScheme.onBackground)
             }
             Text(stringResource(R.string.home_add), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)

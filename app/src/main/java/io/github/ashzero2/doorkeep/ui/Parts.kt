@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -84,7 +83,7 @@ fun Page(back: (() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit 
     val pinned = !scrolls || room() >= 480
     val actions = @Composable { Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally, content = bottom) }
     val sides = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 24.dp)
-    val purple = colorResource(R.color.header)
+    val purple = tint(R.color.header)
     val lightBar = header == null && !isSystemInDarkTheme()
     val activity = LocalActivity.current
     SideEffect { activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightStatusBars = lightBar } }
@@ -93,8 +92,8 @@ fun Page(back: (() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit 
         Column(Modifier.weight(1f).fillMaxWidth().then(if (nav == null) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier)
             .padding(top = if (header != null) 0.dp else if (back == null) 24.dp else 4.dp, bottom = 16.dp)) {
             if (back != null) TextButton(back, sides.offset(x = (-12).dp).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Icon(painterResource(R.drawable.ic_back), null, Modifier.size(24.dp))
-                Text(stringResource(R.string.back), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium)
+                Icon(painterResource(R.drawable.ic_back), null, Modifier.size(24.dp), MaterialTheme.colorScheme.onBackground)
+                Text(stringResource(R.string.back), Modifier.padding(start = 4.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
             }
             Column(Modifier.weight(1f).fillMaxWidth().then(if (scrolls) Modifier.scrollable() else Modifier)) {
                 if (header != null) Column(Modifier.fillMaxWidth().background(purple).then(sides).padding(top = 12.dp, bottom = 16.dp), content = header)
@@ -119,22 +118,24 @@ fun Tabs(at: String, open: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).drawBehind { drawLine(line, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).selectableGroup()) {
     @Composable
-    fun tab(icon: Int, label: Int, to: String) {
+    fun tab(icon: Int, filled: Int, label: Int, to: String) {
         val on = at == to
         val color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
         Column(Modifier.weight(1f).selectable(on, role = Role.Tab) { open(to) }.heightIn(min = 60.dp).padding(vertical = 6.dp),
             Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Icon(painterResource(icon), null, tint = color)
+            Box(Modifier.background(if (on) tint(R.color.track) else Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 3.dp)) {
+                Icon(painterResource(if (on) filled else icon), null, tint = color)
+            }
             // Four labels have to share the width, so they stop growing before one breaks in two.
             val small = MaterialTheme.typography.bodySmall
             Text(stringResource(label), color = color, style = small.copy(fontSize = small.fontSize * (1.35f / LocalConfiguration.current.fontScale).coerceAtMost(1f)),
                 maxLines = 1, softWrap = false, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
         }
     }
-    tab(R.drawable.ic_home, R.string.home, "home")
-    tab(R.drawable.ic_modes, R.string.modes, "modes")
-    tab(R.drawable.ic_usage, R.string.usage, "usage")
-    tab(R.drawable.ic_settings, R.string.settings, "settings")
+    tab(R.drawable.ic_home, R.drawable.ic_home_on, R.string.home, "home")
+    tab(R.drawable.ic_modes, R.drawable.ic_modes_on, R.string.modes, "modes")
+    tab(R.drawable.ic_usage, R.drawable.ic_usage, R.string.usage, "usage")
+    tab(R.drawable.ic_settings, R.drawable.ic_settings_on, R.string.settings, "settings")
     }
 }
 
@@ -154,20 +155,21 @@ private val shape = RoundedCornerShape(16.dp)
 private val size = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
 @Composable
-fun MainButton(text: String, onClick: () -> Unit) = Button(onClick, size, shape = shape) {
+fun MainButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = Button(onClick, size, enabled, shape,
+    ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)) {
     Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
 }
 
 @Composable
 fun LineButton(text: String, onClick: () -> Unit) =
-    OutlinedButton(onClick, size, shape = shape, border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline)) {
+    OutlinedButton(onClick, size, shape = shape, border = BorderStroke(2.dp, MaterialTheme.colorScheme.onBackground)) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
     }
 
 @Composable
 fun QuietButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
     TextButton(onClick, modifier.heightIn(min = 48.dp), shape = shape) {
-        Text(text, style = MaterialTheme.typography.labelMedium, textDecoration = TextDecoration.Underline, textAlign = TextAlign.Center)
+        Text(text, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium, textDecoration = TextDecoration.Underline, textAlign = TextAlign.Center)
     }
 
 /** An app with its icon, a line of text, and a [bar] that says the same in a picture. Without [onClick] it is only information. */
@@ -187,11 +189,41 @@ fun AppRow(pkg: String, name: String, value: String = "", detail: String = "", @
         }
     }
 
+/** Rows that belong together, as one rounded block with a thin gap between them. */
+@Composable
+fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)), Arrangement.spacedBy(2.dp), content = content)
+
+/** One row of a [Group]: an icon, words, and whatever belongs at the [end]. */
+@Composable
+fun GroupRow(@DrawableRes icon: Int, title: String, body: String = "", onClick: (() -> Unit)? = null, end: @Composable RowScope.() -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().background(tint(R.color.surface)).then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
+        .heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        // Large text on a narrow screen needs the space more than the icon does.
+        val room = LocalConfiguration.current.run { screenWidthDp / fontScale }
+        if (room >= 260) Box(if (room < 340) Modifier else Modifier.size(38.dp).background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp)), Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), tint(R.color.time))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium.copy(lineHeight = 1.25.em))
+            if (body.isNotEmpty()) Soft(body, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.3.em))
+        }
+        end()
+    }
+
+/** A word on a filled shape at the end of a row. The whole row or the shape itself takes the tap. */
+@Composable
+fun Tag(text: String, color: Color, on: Color, modifier: Modifier = Modifier) = Box(modifier.clip(RoundedCornerShape(12.dp)).background(color).padding(horizontal = 12.dp, vertical = 9.dp), Alignment.Center) {
+    // Stops growing before it squeezes the words beside it.
+    val style = MaterialTheme.typography.labelMedium
+    Text(text, color = on, style = style.copy(fontSize = style.fontSize * (1.35f / LocalConfiguration.current.fontScale).coerceAtMost(1f), lineHeight = 1.25.em))
+}
+
 /** How much of something is used. The text beside it always says the same thing. */
 @Composable
 fun TimeBar(part: Float, modifier: Modifier = Modifier, height: Dp = 9.dp) =
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(colorResource(R.color.track))) {
-        if (part > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0.02f, 1f)).background(colorResource(R.color.time), RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)))
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(tint(R.color.track))) {
+        if (part > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0.02f, 1f)).background(tint(R.color.time), RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)))
     }
 
 /** More pieces than this are too thin to count, so they become one bar. */
@@ -201,7 +233,7 @@ const val MOST_PIECES = 12
 @Composable
 fun PieceBar(used: Int, total: Int) = if (total !in 1..MOST_PIECES) TimeBar(used / total.coerceAtLeast(1).toFloat()) else
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(3.dp)) {
-        repeat(total) { Box(Modifier.weight(1f).height(9.dp).background(colorResource(if (it < used) R.color.time else R.color.track), RoundedCornerShape(3.dp))) }
+        repeat(total) { Box(Modifier.weight(1f).height(9.dp).background(tint(if (it < used) R.color.time else R.color.track), RoundedCornerShape(3.dp))) }
     }
 
 /** "10 h 30 min" with large numbers and small units, shrunk if needed so it always stays on one line. */

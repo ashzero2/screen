@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -48,7 +47,7 @@ fun UsageScreen(state: State, now: Now, times: List<AppTime>?, week: List<DayUse
         else remember(days, day) { days[day].apps.filterValues { it >= 60_000 }.map { (pkg, ms) -> AppTime(pkg, appLabel(context, pkg), ms) }.sortedByDescending { it.millis } }
     val empty = times != null && days == null && shown.isEmpty() && asked == 0
     Page(nav = nav, bottom = {
-        if (!access) MainButton(stringResource(R.string.open_settings), fix)
+        if (!access) MainButton(stringResource(R.string.open_settings), onClick = fix)
         Soft(stringResource(R.string.usage_private), Modifier.fillMaxWidth(), MaterialTheme.typography.bodySmall)
     }) {
         Title(when {
@@ -115,7 +114,7 @@ private fun Week(week: List<DayUse>, day: Int, pick: (Int) -> Unit) {
                 Column(Modifier.weight(1f).selectable(i == day, role = Role.Tab) { pick(i) }.semantics { contentDescription = spoken }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().height(tall).padding(horizontal = 6.dp), Alignment.BottomCenter) {
                         Box(Modifier.fillMaxWidth().fillMaxHeight((d.total / (top * 60_000f)).coerceIn(0.02f, 1f))
-                            .background(colorResource(R.color.time).copy(alpha = if (i == day) 1f else 0.45f), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
+                            .background(tint(R.color.time).copy(alpha = if (i == day) 1f else 0.45f), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
                     }
                     Text(d.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale), Modifier.padding(top = 6.dp).clearAndSetSemantics {},
                         if (i == day) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,

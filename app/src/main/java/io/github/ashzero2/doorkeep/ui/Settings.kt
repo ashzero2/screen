@@ -1,23 +1,20 @@
 package io.github.ashzero2.doorkeep.ui
 
-import androidx.compose.foundation.background
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -25,32 +22,79 @@ import io.github.ashzero2.doorkeep.R
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.WAIT_GROWS
 
-/** One thing blocking needs from Android. */
-class Need(val title: Int, val body: Int, val on: Boolean, val open: () -> Unit)
+/** One thing blocking needs from Android. [info] says why. [hint] is what to look for on the next screen. A [manual] one can't be checked, so the user says when it is done. */
+class Need(val icon: Int, val title: String, val info: String, val on: Boolean, val hint: String = "", val manual: Boolean = false, val open: () -> Unit)
 
 @Composable
-fun SettingsScreen(name: String, reason: String, you: () -> Unit, needs: List<Need>, wait: Int, warn: Int, setWait: (Int) -> Unit, setWarn: (Int) -> Unit, message: String?, version: String, save: () -> Unit, restore: () -> Unit, source: () -> Unit, licences: () -> Unit, nav: @Composable () -> Unit) = Page(nav = nav) {
+fun SettingsScreen(state: State, needs: List<Need>, message: String?, version: String, set: ((State) -> State) -> Unit, you: () -> Unit, permissions: () -> Unit,
+    save: () -> Unit, restore: () -> Unit, source: () -> Unit, licences: () -> Unit, nav: @Composable () -> Unit) = Page(nav = nav) {
     var asking by rememberSaveable { mutableStateOf("") }
+    // Switching off and on again gives back the same time.
+    var lastWait by rememberSaveable { mutableIntStateOf(State().wait) }
+    var lastWarn by rememberSaveable { mutableIntStateOf(State().warn) }
+    if (state.wait != 0) lastWait = state.wait
+    if (state.warn != 0) lastWarn = state.warn
     Title(stringResource(R.string.settings))
-    Section(stringResource(R.string.settings_you), Modifier.padding(top = 24.dp, bottom = 4.dp))
-    SettingRow(R.string.you_row, listOf(name, reason).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { stringResource(R.string.you_row_empty) }, onClick = you)
-    Section(stringResource(R.string.settings_door), Modifier.padding(top = 24.dp, bottom = 4.dp))
-    SettingRow(R.string.wait_title, waitLabel(wait)) { asking = "wait" }
-    SettingRow(R.string.warn_title, warnLabel(warn)) { asking = "warn" }
-    if (asking == "wait") Options(R.string.wait_title, listOf(0, 3, 5, 10, 20, WAIT_GROWS), wait, { waitLabel(it) }, { asking = "" }, setWait)
-    if (asking == "warn") Options(R.string.warn_title, listOf(0, 1, 2, 5), warn, { warnLabel(it) }, { asking = "" }, setWarn)
-    Section(stringResource(R.string.settings_needs), Modifier.padding(top = 24.dp, bottom = 4.dp))
-    needs.forEach { SettingRow(it.title, stringResource(it.body), it.on, it.open) }
-    Section(stringResource(R.string.settings_data), Modifier.padding(top = 24.dp, bottom = 4.dp))
-    // Above the rows, where it is on screen when the user comes back from choosing a file.
-    if (message != null) Text(message, Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    // At the top, where it is on screen when the user comes back from choosing a file.
+    if (message != null) Text(message, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
         MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
-    SettingRow(R.string.backup_save, stringResource(R.string.backup_save_body), onClick = save)
-    SettingRow(R.string.backup_restore, stringResource(R.string.backup_restore_body), onClick = restore)
-    Section(stringResource(R.string.settings_about), Modifier.padding(top = 24.dp, bottom = 4.dp))
-    SettingRow(R.string.source, stringResource(R.string.source_body, version), onClick = source)
-    SettingRow(R.string.licences, stringResource(R.string.licences_body), onClick = licences)
+    Group(Modifier.padding(top = 14.dp)) {
+        GroupRow(R.drawable.ic_person, state.name.ifEmpty { stringResource(R.string.you_row) },
+            if (state.reason.isEmpty()) stringResource(R.string.you_row_empty) else stringResource(R.string.you_row_reason, state.reason), you)
+    }
+    val head = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
+    Section(stringResource(R.string.settings_door), head)
+    Group {
+        GroupRow(R.drawable.ic_timer, stringResource(R.string.wait_title), waitLabel(state.wait), { asking = "wait" }) {
+            Toggle(state.wait != 0, R.string.wait_title) { on -> set { it.copy(wait = if (on) lastWait else 0) } }
+        }
+        GroupRow(R.drawable.ic_notifications, stringResource(R.string.warn_title), warnLabel(state.warn), { asking = "warn" }) {
+            Toggle(state.warn != 0, R.string.warn_title) { on -> set { it.copy(warn = if (on) lastWarn else 0) } }
+        }
+    }
+    Section(stringResource(R.string.settings_app), head)
+    Group {
+        val off = needs.filter { !it.on && !it.manual }
+        off.forEach { GroupRow(it.icon, it.title, it.hint, it.open) { Tag(stringResource(R.string.fix), tint(R.color.accent), tint(R.color.on_accent)) } }
+        if (off.isEmpty()) GroupRow(R.drawable.ic_permissions, stringResource(R.string.permissions),
+            needs.find { !it.on }?.let { stringResource(R.string.permissions_check, it.title) } ?: stringResource(R.string.permissions_on), permissions)
+        // Android takes colours from the wallpaper from version 12.
+        if (Build.VERSION.SDK_INT >= 31) GroupRow(R.drawable.ic_palette, stringResource(R.string.wallpaper)) {
+            Toggle(state.wallpaper, R.string.wallpaper) { on -> set { it.copy(wallpaper = on) } }
+        }
+        GroupRow(R.drawable.ic_save, stringResource(R.string.backup), onClick = { asking = "backup" })
+        GroupRow(R.drawable.ic_info, stringResource(R.string.about), stringResource(R.string.source_body, version), { asking = "about" })
+    }
+    val close = { asking = "" }
+    when (asking) {
+        "wait" -> Options(R.string.wait_title, listOf(0, 3, 5, 10, 20, WAIT_GROWS), state.wait, { waitLabel(it) }, close) { v -> set { it.copy(wait = v) } }
+        "warn" -> Options(R.string.warn_title, listOf(0, 1, 2, 5), state.warn, { warnLabel(it) }, close) { v -> set { it.copy(warn = v) } }
+        "backup" -> Actions(R.string.backup, close, listOf(Triple(R.string.backup_save, R.string.backup_save_body, save), Triple(R.string.backup_restore, R.string.backup_restore_body, restore)))
+        "about" -> Actions(R.string.about, close, listOf(Triple(R.string.source, R.string.source_where, source), Triple(R.string.licences, R.string.licences_body, licences)))
+    }
 }
+
+@Composable
+private fun Toggle(on: Boolean, label: Int, change: (Boolean) -> Unit) {
+    val name = stringResource(label)
+    Switch(on, change, Modifier.semantics { contentDescription = name })
+}
+
+/** A few things to do, each with a line about it. */
+@Composable
+private fun Actions(title: Int, close: () -> Unit, actions: List<Triple<Int, Int, () -> Unit>>) = AlertDialog(close,
+    confirmButton = { QuietButton(stringResource(R.string.cancel), onClick = close) },
+    title = { Text(stringResource(title), style = MaterialTheme.typography.headlineSmall) },
+    text = {
+        Column(Modifier.scrollable()) {
+            actions.forEach { (name, body, run) ->
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { close(); run() }.heightIn(min = 60.dp).padding(vertical = 8.dp), Arrangement.Center) {
+                    Text(stringResource(name), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
+                    Soft(stringResource(body), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }, containerColor = MaterialTheme.colorScheme.background)
 
 @Composable
 private fun waitLabel(seconds: Int) = when (seconds) {
@@ -78,27 +122,6 @@ private fun Options(title: Int, values: List<Int>, now: Int, label: @Composable 
             }
         }
     }, containerColor = MaterialTheme.colorScheme.background)
-
-/** A tick with the word, so it doesn't depend on colour. */
-@Composable
-fun IsOn() = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(painterResource(R.drawable.ic_check), null, Modifier.size(22.dp), Color.Unspecified)
-    Text(stringResource(R.string.on), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
-}
-
-/** [on] is null for rows that are only an action. */
-@Composable
-private fun SettingRow(title: Int, body: String, on: Boolean? = null, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(vertical = 6.dp),
-        Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(title), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
-            Soft(body, style = MaterialTheme.typography.bodySmall)
-        }
-        if (on == true) IsOn()
-        if (on == false) Text(stringResource(R.string.fix), Modifier.background(colorResource(R.color.accent), RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp), colorResource(R.color.on_accent), style = MaterialTheme.typography.labelMedium)
-    }
 
 @Composable
 fun RestoreDialog(backup: State, close: () -> Unit, restore: () -> Unit) = Ask(stringResource(R.string.backup_ask), close, restore, R.string.backup_replace) {

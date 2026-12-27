@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        setContent { ScreenTheme { Screens(snapshot.value) } }
+        setContent { ScreenTheme(snapshot.value.state.wallpaper) { Screens(snapshot.value) } }
     }
 
     private fun change(edit: (State) -> State) {
@@ -187,9 +187,9 @@ class MainActivity : ComponentActivity() {
                     home()
                 },
                 remove = { change { changeLimit(pkg, null, it, now(context)) }; home() })
-            "access" -> Checklist(needs(s), s.blocking, ::openAppInfo, {
+            "access" -> Checklist(needs(s), s.blocking, ::openAppInfo, { change { it.copy(makerBattery = true) } }, if (setUp) ::back else null, {
                 val first = limits.keys.firstOrNull()
-                if (setUp || first == null || !s.blocking) home() else stack = listOf("ready:$first")
+                if (setUp) back() else if (first == null || !s.blocking) home() else stack = listOf("ready:$first")
             })
             "ready" -> Ready(s.state.name, appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
             "home" -> Home(s.state, s.now, names, hours, average?.let { (it.values.sum() / 60_000).toInt() } ?: 0, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
                 UsageScreen(s.state, s.now, times, week, s.usage, { openPermission(true) }) { Tabs("usage", ::tab) }
             }
             "settings" -> {
-                SettingsScreen(s.state.name, s.state.reason, { go("you") }, needs(s), s.state.wait, s.state.warn, { v -> change { it.copy(wait = v) } }, { v -> change { it.copy(warn = v) } }, message, version,
+                SettingsScreen(s.state, needs(s), message, version, ::change, { go("you") }, { go("access") },
                     save = { message = null; saveBackup.launch("doorkeep-backup-$today.json") },
                     restore = { message = null; openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                     source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ashzero2/screen"))) },
@@ -247,17 +247,20 @@ class MainActivity : ComponentActivity() {
     private val version by lazy { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }
 
     private fun needs(s: Snapshot) = listOfNotNull(
-        Need(R.string.need_usage, R.string.need_usage_body, s.usage) { openPermission(true) },
-        Need(R.string.need_overlay, if (s.overlay) R.string.need_overlay_body else R.string.need_overlay_find, s.overlay) { openPermission(false) },
+        Need(R.drawable.ic_usage, getString(R.string.need_usage), getString(R.string.need_usage_body), s.usage) { openPermission(true) },
+        Need(R.drawable.ic_layers, getString(R.string.need_overlay), getString(R.string.need_overlay_body), s.overlay, getString(R.string.need_overlay_find)) { openPermission(false) },
         mayRunInBackground(this).let { on ->
-            Need(R.string.need_background, R.string.need_background_body, on) {
+            Need(R.drawable.ic_battery, getString(R.string.need_background), getString(R.string.need_background_body), on) {
                 open(if (on) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else askToRunInBackground(this))
             }
         },
-        Need(R.string.need_notifications, R.string.need_notifications_body, getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+        Need(R.drawable.ic_notifications, getString(R.string.need_notifications), getString(R.string.need_notifications_body), getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
             // Android shows its own question only until the first "no".
             if (!canNotify() && !Store.prefs(this).getBoolean("skipNotifications", false)) askForNotifications()
             else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        },
+        makerWithBattery(Build.MANUFACTURER)?.let { maker ->
+            Need(R.drawable.ic_maker_battery, getString(R.string.need_maker, maker), getString(R.string.need_maker_body), s.state.makerBattery, manual = true) { openAppInfo() }
         },
     )
 

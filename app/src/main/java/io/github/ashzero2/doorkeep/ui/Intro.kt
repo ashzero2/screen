@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -31,7 +30,7 @@ import kotlin.math.roundToInt
 @Composable
 fun Intro(next: () -> Unit) = Page(bottom = {
     Soft(stringResource(R.string.welcome_promise), Modifier.fillMaxWidth().padding(bottom = 8.dp), MaterialTheme.typography.bodySmall)
-    MainButton(stringResource(R.string.intro_start), next)
+    MainButton(stringResource(R.string.intro_start), onClick = next)
 }) {
     KeeperArt(Keeper.ASKING, roomForKeeper())
     Title(stringResource(R.string.intro_title), Modifier.padding(top = 20.dp), MaterialTheme.typography.headlineLarge)
@@ -44,7 +43,7 @@ private const val DAY = 48
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Guess(half: Int, change: (Int) -> Unit, back: () -> Unit, next: () -> Unit) = Page(back, bottom = {
-    MainButton(stringResource(R.string.guess_check), next)
+    MainButton(stringResource(R.string.guess_check), onClick = next)
 }) {
     Title(stringResource(R.string.guess_title))
     Soft(stringResource(R.string.guess_body), Modifier.padding(top = 12.dp))
@@ -59,8 +58,8 @@ fun Guess(half: Int, change: (Int) -> Unit, back: () -> Unit, next: () -> Unit) 
                 .background(MaterialTheme.colorScheme.onBackground, RoundedCornerShape(9.dp)))
         },
         track = {
-            Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(12.dp)).background(colorResource(R.color.track))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(half / DAY.toFloat()).background(colorResource(R.color.time)))
+            Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(12.dp)).background(tint(R.color.track))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(half / DAY.toFloat()).background(tint(R.color.time)))
             }
         })
     Row(Modifier.fillMaxWidth().padding(top = 6.dp).clearAndSetSemantics {}, Arrangement.SpaceBetween) {
@@ -74,13 +73,13 @@ fun Guess(half: Int, change: (Int) -> Unit, back: () -> Unit, next: () -> Unit) 
 fun Reveal(guess: Int, average: Map<String, Long>?, back: () -> Unit, next: () -> Unit) {
     if (average == null) return Page { }
     val real = (average.values.sum() / 60_000).toInt()
-    if (real < 1) return Page(back, bottom = { MainButton(stringResource(R.string.next), next) }) {
+    if (real < 1) return Page(back, bottom = { MainButton(stringResource(R.string.next), onClick = next) }) {
         Title(stringResource(R.string.reveal_none))
         Soft(stringResource(R.string.reveal_none_body), Modifier.padding(top = 12.dp))
         KeeperArt(Keeper.CURIOUS, roomForKeeper(), Modifier.padding(top = 32.dp))
     }
     val context = LocalContext.current
-    Page(back, bottom = { MainButton(stringResource(R.string.reveal_next), next) }) {
+    Page(back, bottom = { MainButton(stringResource(R.string.reveal_next), onClick = next) }) {
         Title(stringResource(R.string.reveal_title, duration(real)), style = MaterialTheme.typography.headlineLarge)
         val gap = real - guess
         Soft(when {
@@ -93,8 +92,8 @@ fun Reveal(guess: Int, average: Map<String, Long>?, back: () -> Unit, next: () -
         val grown = remember { Animatable(0f) }
         LaunchedEffect(Unit) { grown.animateTo(1f, tween(900, 250)) }
         val most = maxOf(guess, real).toFloat()
-        Bar(stringResource(R.string.reveal_guess), duration(guess), guess / most, colorResource(R.color.track), Modifier.padding(top = 24.dp))
-        Bar(stringResource(R.string.reveal_real), duration(real), real / most * grown.value, colorResource(R.color.time), Modifier.padding(top = 14.dp))
+        Bar(stringResource(R.string.reveal_guess), duration(guess), guess / most, tint(R.color.track), Modifier.padding(top = 24.dp))
+        Bar(stringResource(R.string.reveal_real), duration(real), real / most * grown.value, tint(R.color.time), Modifier.padding(top = 14.dp))
 
         val days = (real * 365L / 1440).toInt()
         if (days > 0) Text(pluralStringResource(R.plurals.reveal_year, days, days), Modifier.padding(top = 20.dp),
@@ -152,11 +151,11 @@ fun You(name: String, reason: String, back: () -> Unit, skip: (() -> Unit)?, sav
 @Composable
 private fun Field(value: String, label: String, modifier: Modifier, change: (String) -> Unit) = OutlinedTextField(value, change, modifier.fillMaxWidth(), singleLine = true,
     label = { Text(label) }, shape = RoundedCornerShape(16.dp), textStyle = MaterialTheme.typography.bodyLarge, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colorResource(R.color.surface), unfocusedContainerColor = colorResource(R.color.surface)))
+    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = tint(R.color.surface), unfocusedContainerColor = tint(R.color.surface)))
 
 @Composable
 private fun Chip(on: Boolean, text: String, pick: () -> Unit) =
-    Box(Modifier.clip(RoundedCornerShape(14.dp)).background(colorResource(if (on) R.color.time else R.color.surface)).selectable(on, role = Role.RadioButton, onClick = pick)
+    Box(Modifier.clip(RoundedCornerShape(14.dp)).background(tint(if (on) R.color.time else R.color.surface)).selectable(on, role = Role.RadioButton, onClick = pick)
         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) {
         Text(text, color = if (on) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelMedium)
     }

@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,7 +41,7 @@ fun FirstApps(apps: List<AppInfo>?, average: Map<String, Long>, picked: Set<Stri
     val shown = short?.let { s -> s + apps.orEmpty().filter { it.pkg in picked && it !in s } }
     Page(back, bottom = {
         if (picked.isEmpty()) Soft(stringResource(R.string.first_apps_none), Modifier.fillMaxWidth())
-        else MainButton(stringResource(R.string.next), next)
+        else MainButton(stringResource(R.string.next), onClick = next)
     }) {
         Title(stringResource(R.string.welcome_title))
         Soft(stringResource(R.string.welcome_body), Modifier.padding(top = 12.dp, bottom = 16.dp))
@@ -76,14 +75,14 @@ fun AppPicker(
     var query by rememberSaveable { mutableStateOf("") }
     val shown = apps?.filter { it.pkg !in limited && it.name.contains(query.trim(), ignoreCase = true) }
     Page(back, scrolls = false, bottom = {
-        if (picked != null) MainButton(if (pickAll == null) stringResource(R.string.done) else pluralStringResource(R.plurals.apps_done, picked.size, picked.size), done)
+        if (picked != null) MainButton(if (pickAll == null) stringResource(R.string.done) else pluralStringResource(R.plurals.apps_done, picked.size, picked.size), onClick = done)
     }) {
         Title(stringResource(if (picked == null) R.string.apps_title else if (pickAll == null) R.string.apps_title_first else R.string.apps_title_many), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 16.dp), singleLine = true,
             label = { Text(stringResource(R.string.apps_search)) }, shape = RoundedCornerShape(16.dp),
             textStyle = MaterialTheme.typography.bodyLarge,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colorResource(R.color.surface), unfocusedContainerColor = colorResource(R.color.surface)))
+                focusedContainerColor = tint(R.color.surface), unfocusedContainerColor = tint(R.color.surface)))
         LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
             if (shown != null && shown.isEmpty()) item {
                 Soft(if (query.isBlank()) stringResource(R.string.apps_none_left) else stringResource(R.string.apps_none, query.trim()),

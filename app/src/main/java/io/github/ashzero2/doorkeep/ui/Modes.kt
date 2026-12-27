@@ -21,7 +21,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.ashzero2.doorkeep.R
 import io.github.ashzero2.doorkeep.clock
@@ -39,6 +39,7 @@ import io.github.ashzero2.doorkeep.core.*
 import io.github.ashzero2.doorkeep.core.State
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.TextStyle as DayStyle
 
@@ -77,43 +78,53 @@ fun ModesScreen(state: State, now: Now, edit: (Int) -> Unit, nav: @Composable ()
     val saved = state.modesAt(now.local)
     val on = state.closures(now).groupBy { it.mode }.mapValues { (_, c) -> c.maxOf { it.until } }
     val tiles = suggestedModes().map { saved[it.id] ?: it } + saved.values.filter { it.id >= FIRST_OWN_MODE }.sortedBy { it.id }
-    Page(nav = nav, bottom = { LineButton(stringResource(R.string.mode_add)) { edit(0) } }) {
-        Title(stringResource(R.string.modes))
-        Soft(stringResource(R.string.modes_body), Modifier.padding(top = 8.dp, bottom = 12.dp))
-        tiles.forEach { mode ->
-            val until = on[mode.id]
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { edit(mode.id) }.padding(vertical = 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                Box(Modifier.width(76.dp), Alignment.Center) { ModeArt(mode.id, until != null, 60.dp) }
-                Column(Modifier.weight(1f)) {
-                    Text(mode.name, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
-                    if (until != null) Text(stringResource(R.string.mode_on_until, clock(LocalContext.current, until)), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleSmall)
-                    Soft(when {
-                        mode.id !in saved -> stringResource(R.string.mode_not_set)
-                        mode.days.isEmpty() -> stringResource(R.string.mode_by_hand)
-                        else -> stringResource(R.string.mode_when, daysLabel(mode.days).replaceFirstChar(Char::uppercase), time(mode.start), time(mode.end))
-                    }, style = MaterialTheme.typography.bodySmall)
-                    if (mode.id in saved) {
-                        if (mode.days.isNotEmpty()) DayStrip(mode, Modifier.padding(vertical = 5.dp))
-                        Soft(pluralStringResource(R.plurals.mode_closes, mode.apps.size, mode.apps.size), style = MaterialTheme.typography.bodySmall)
-                    }
-                    state.laterModes[mode.id]?.takeIf { it.from > now.local }?.let {
-                        Soft(stringResource(if (it.mode == null) R.string.mode_ends_at else R.string.mode_changes_at, clock(LocalContext.current, it.from)),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+    val across = LocalConfiguration.current.run { if (fontScale > 1.3f || screenWidthDp < 340) 1 else 2 }
+    Page(nav = nav) {
+        Title(stringResource(R.string.modes), Modifier.padding(bottom = 14.dp))
+        tiles.chunked(across).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
+                row.forEach { ModeTile(it, it.id in saved, on[it.id], state.laterModes[it.id]?.takeIf { l -> l.from > now.local }, Modifier.weight(1f).fillMaxHeight()) { edit(it.id) } }
+                repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
             }
+        }
+        Group { GroupRow(R.drawable.ic_plus, stringResource(R.string.mode_add), onClick = { edit(0) }) }
+    }
+}
+
+/** One mode. It turns solid while the mode is on, and says so in words. */
+@Composable
+private fun ModeTile(mode: Mode, saved: Boolean, until: LocalDateTime?, later: LaterMode?, modifier: Modifier, edit: () -> Unit) {
+    val on = until != null
+    val ink = if (on) tint(R.color.white) else MaterialTheme.colorScheme.onBackground
+    val soft = if (on) tint(R.color.header_soft) else MaterialTheme.colorScheme.onSurfaceVariant
+    val small = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.3.em)
+    Column(modifier.clip(RoundedCornerShape(20.dp)).background(tint(if (on) R.color.header else R.color.surface)).clickable(role = Role.Button, onClick = edit).padding(14.dp)) {
+        ModeArt(mode.id, on, 72.dp)
+        Text(mode.name, Modifier.padding(top = 8.dp), ink, style = MaterialTheme.typography.headlineSmall)
+        when {
+            until != null -> Text(stringResource(R.string.mode_on_until, clock(LocalContext.current, until).replace(Regex("\\s|\u202F"), "\u00A0")), color = ink, style = small)
+            !saved -> Text(stringResource(R.string.mode_not_set), color = soft, style = small)
+            mode.days.isEmpty() -> Text(stringResource(R.string.mode_by_hand), color = soft, style = small)
+            else -> {
+                Text(daysLabel(mode.days).replaceFirstChar(Char::uppercase), color = soft, style = small)
+                Text(stringResource(R.string.mode_times, time(mode.start), time(mode.end)), color = soft, style = small)
+            }
+        }
+        if (later != null) Text(stringResource(if (later.mode == null) R.string.mode_ends_at else R.string.mode_changes_at, clock(LocalContext.current, later.from)), color = soft, style = small)
+        if (saved && mode.days.isNotEmpty()) {
+            Spacer(Modifier.weight(1f))
+            DayStrip(mode, Modifier.padding(top = 8.dp), on = on)
         }
     }
 }
 
 /** Midnight to midnight, filled where the mode is on. The times beside it say the same. */
 @Composable
-private fun DayStrip(mode: Mode, modifier: Modifier = Modifier, labels: Boolean = false) = Column(modifier.fillMaxWidth().clearAndSetSemantics {}) {
-    val time = colorResource(R.color.time)
+private fun DayStrip(mode: Mode, modifier: Modifier = Modifier, labels: Boolean = false, on: Boolean = false) = Column(modifier.fillMaxWidth().clearAndSetSemantics {}) {
+    val time = tint(if (on) R.color.accent else R.color.time)
     val start = mode.start.toSecondOfDay() / 86_400f
     val end = mode.end.toSecondOfDay() / 86_400f
-    Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(4.5.dp)).background(colorResource(R.color.track)).drawBehind {
+    Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(4.5.dp)).background(tint(if (on) R.color.header_line else R.color.track)).drawBehind {
         fun part(from: Float, to: Float) = drawRect(time, Offset(size.width * from, 0f), Size(size.width * (to - from), size.height))
         if (end > start) part(start, end) else { part(0f, end); part(start, 1f) }
     })
@@ -151,10 +162,10 @@ fun ModeScreen(
     Page(back, bottom = {
         if (waits != null) Soft(stringResource(R.string.mode_waits, saved!!.name, clock(LocalContext.current, waits)), Modifier.fillMaxWidth())
         when {
-            draft.apps.isEmpty() -> MainButton(stringResource(R.string.mode_choose_apps), chooseApps)
+            draft.apps.isEmpty() -> MainButton(stringResource(R.string.mode_choose_apps), onClick = chooseApps)
             draft.name.isBlank() -> Soft(stringResource(R.string.mode_needs_name), Modifier.fillMaxWidth())
-            draft != saved -> MainButton(stringResource(R.string.save), save)
-            state.closures(now).none { it.mode == draft.id } -> MainButton(stringResource(R.string.mode_start), start)
+            draft != saved -> MainButton(stringResource(R.string.save), onClick = save)
+            state.closures(now).none { it.mode == draft.id } -> MainButton(stringResource(R.string.mode_start), onClick = start)
         }
         if (saved != null) QuietButton(if (removalWaits == null) stringResource(R.string.mode_remove)
             else stringResource(R.string.mode_remove_at, clock(LocalContext.current, removalWaits)), onClick = remove)
@@ -167,7 +178,7 @@ fun ModeScreen(
                 singleLine = true, label = { Text(stringResource(R.string.mode_name)) }, shape = RoundedCornerShape(16.dp),
                 textStyle = MaterialTheme.typography.bodyLarge, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colorResource(R.color.surface), unfocusedContainerColor = colorResource(R.color.surface)))
+                    focusedContainerColor = tint(R.color.surface), unfocusedContainerColor = tint(R.color.surface)))
         }
         val apps = (if (draft.apps.isEmpty()) stringResource(R.string.mode_which_apps)
             else pluralStringResource(R.plurals.mode_apps, draft.apps.size, draft.apps.size)) to chooseApps
@@ -198,7 +209,7 @@ private fun Sentence(template: String, vararg words: Pair<String, () -> Unit>) {
         append(template.substring(from))
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val purple = colorResource(R.color.time)
+    val purple = tint(R.color.time)
     Text(text, Modifier.padding(top = 20.dp).drawBehind {
         val l = layout ?: return@drawBehind
         for (link in text.getLinkAnnotations(0, text.length)) if (link.end <= l.layoutInput.text.length)
