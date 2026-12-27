@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.ashzero2.screen.R
 import io.github.ashzero2.screen.clock
@@ -66,7 +65,7 @@ private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
 fun Home(
     state: State, now: Now, names: Map<String, String>, blocking: Boolean, edit: (String) -> Unit, add: () -> Unit,
     fix: () -> Unit, blockNow: () -> Unit,
-    note: Note?, act: (Note) -> Unit, closeNote: (Note) -> Unit, nav: @Composable () -> Unit,
+    note: Note?, act: (Note) -> Unit, closeNote: (Note) -> Unit, settings: () -> Unit, nav: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     // Apps with a limit come first: they are the ones that can be tapped.
@@ -99,8 +98,10 @@ fun Home(
             limits.isEmpty() -> MainButton(stringResource(R.string.home_add), add)
             closures.none { it.mode == 0 } -> MainButton(stringResource(R.string.block_now), blockNow)
         }
-        if (blocking && limits.isNotEmpty()) Soft(stringResource(R.string.home_working), Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Soft(if (blocking && limits.isNotEmpty()) stringResource(R.string.home_working) else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            QuietButton(stringResource(R.string.settings), Modifier.offset(x = 12.dp), settings)
+        }
     }) {
         val room = (roomForKeeper() * 0.43f).toInt()
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {

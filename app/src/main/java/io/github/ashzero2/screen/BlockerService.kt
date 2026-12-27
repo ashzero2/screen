@@ -27,7 +27,9 @@ import io.github.ashzero2.screen.core.*
 /** Watches which app is open while the screen is on, and covers it when a rule says so. */
 class BlockerService : Service() {
     /** One effort to cover one app. [openedAt] is when Android says the app came to the front. */
-    private class Attempt(val pkg: String, val openedAt: Long, val detectedAt: Long, val midSession: Boolean) {
+    private class Attempt(val pkg: String, val openedAt: Long, val detectedAt: Long, val midSession: Boolean, val asks: Boolean) {
+        /** True once the user has gone in or gone elsewhere. */
+        var settled = false
         var lastTry = 0L
         var tries = 0
         @Volatile var shown = false
@@ -37,6 +39,7 @@ class BlockerService : Service() {
     private val thread = HandlerThread("blocker").apply { start() }
     private val worker by lazy { Handler(thread.looper) }
     private val main = Handler(Looper.getMainLooper())
+    private var homes = emptySet<String>()
     private lateinit var tracker: ForegroundTracker
     private val seen = LinkedHashSet<AppEvent>()
     private var ready = false // main thread only
@@ -112,7 +115,8 @@ class BlockerService : Service() {
     }
 
     private fun resetTracker() {
-        tracker = ForegroundTracker(launchers(this))
+        homes = launchers(this)
+        tracker = ForegroundTracker(homes)
         seen.clear()
         lastRead = System.currentTimeMillis() - LOOKBACK
     }
@@ -129,11 +133,25 @@ class BlockerService : Service() {
         val state = Store.state(this)
         val visible = tracker.visible - packageName
         val (blocked, open) = visible.keys.partition { decide(it, state, now) != Decision.Allow }
+        countLeaving(state, now)
         val target = blocked.maxByOrNull { visible.getValue(it) }
         // Keep the last attempt: the covered app often pauses before the block screen reports it was drawn.
         if (target != null) cover(target, visible.getValue(target), now)
         else if (!blockScreenOnItsWay(now)) main.post { hideOverlay() }
         allowed = open.toSet()
+    }
+
+    /**
+     * Leave it, Back and the home gesture all end on the home screen, so that is what counts.
+     * Another app in front may only be a question the covered app is asking.
+     */
+    private fun countLeaving(state: State, now: Now) {
+        val a = attempt?.takeIf { it.asks && it.shown && !it.settled } ?: return
+        val front = tracker.focused ?: return
+        if (front in homes) {
+            a.settled = true
+            Store.update(this) { leaveApp(it, now) }
+        } else if (front == a.pkg && decide(a.pkg, state, now) == Decision.Allow) a.settled = true
     }
 
     private fun cover(pkg: String, openedAt: Long, now: Now) {
@@ -142,7 +160,8 @@ class BlockerService : Service() {
             // An app that moves from its splash screen to its main screen is still the same opening.
             (current.shown || openedAt - current.openedAt > SAME_OPENING_MS)
         if (current == null || current.pkg != pkg || pkg in allowed || reopened) {
-            current = Attempt(pkg, openedAt, now.wall, midSession = pkg in allowed)
+            current = Attempt(pkg, openedAt, now.wall, midSession = pkg in allowed,
+                asks = decide(pkg, Store.state(this), now) is Decision.Pause)
             attempt = current
         }
         // Retry only while the app is still in front. Split-screen keeps it there, so stop after a few tries;

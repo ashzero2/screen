@@ -29,6 +29,7 @@ class StateJsonTest {
             opens = mapOf("a" to 4),
             grants = mapOf("a" to Deadline(1, 2, 3)),
             passesUsed = 1,
+            left = 6,
             passes = mapOf("b" to Deadline(4, 5, 6)),
         )
         assertEquals(full, roundTrip(full))
@@ -36,12 +37,32 @@ class StateJsonTest {
 
     @Test fun filesFromOlderVersionsStillLoad() {
         val old = State(limits = mapOf("a" to Limit(1, 2))).toJson()
-            .apply { listOf("later", "modes", "laterModes", "timed", "passesUsed", "passes").forEach(::remove) }
+            .apply { listOf("later", "modes", "laterModes", "timed", "passesUsed", "passes", "left").forEach(::remove) }
         assertEquals(mapOf("a" to Limit(1, 2)), old.toState().limits)
     }
 
     @Test fun newerFormatIsRefused() {
         val newer = State().toJson().put("format", 99)
         assertThrows(IllegalArgumentException::class.java) { newer.toState() }
+    }
+
+    private val now = Now(0, 0, 1, LocalDateTime.of(2026, 12, 27, 12, 0))
+
+    @Test fun backupKeepsLimitsAndModesButNotTheDay() {
+        val s = State(limits = mapOf("a" to Limit(3, 5)), modes = mapOf(4 to sleep), opensDay = LocalDate.of(2026, 12, 27), opens = mapOf("a" to 2), left = 4)
+        assertEquals(State(limits = s.limits, modes = s.modes), readBackup(s.toBackup(now), emptySet()))
+    }
+
+    @Test fun backupNeverLimitsEssentialApps() {
+        val s = State(limits = mapOf("phone" to Limit(1, 1), "a" to Limit(1, 1)), modes = mapOf(4 to sleep, 5 to sleep.copy(id = 5, apps = setOf("phone"))))
+        val read = readBackup(s.toBackup(now), setOf("phone", "b"))
+        assertEquals(setOf("a"), read.limits.keys)
+        assertEquals(mapOf(4 to setOf("a")), read.modes.mapValues { it.value.apps })
+    }
+
+    @Test fun wrongFilesAreRefused() {
+        val bad = State(limits = mapOf("a" to Limit(0, 5))).toBackup(now)
+        for (text in listOf("", "hello", "{}", "[]", State().toJson().toString(), bad))
+            assertThrows(text, Exception::class.java) { readBackup(text, emptySet()) }
     }
 }

@@ -65,6 +65,15 @@ fun usageToday(context: Context): Map<String, Long>? {
     return readEvents(context, midnight - LOOKBACK, now)?.let { usageTotals(it, midnight, now, launchers(context)) }
 }
 
+data class AppTime(val pkg: String, val name: String, val millis: Long)
+
+/** Time in each app the user can open, longest first. Null means Android could not answer. Slow: not for the main thread. */
+fun appTimesToday(context: Context): List<AppTime>? {
+    val hidden = launchers(context) + context.packageName
+    return usageToday(context)?.filterKeys { it !in hidden && context.packageManager.getLaunchIntentForPackage(it) != null }
+        ?.map { (pkg, ms) -> AppTime(pkg, appLabel(context, pkg), ms) }?.sortedByDescending { it.millis }
+}
+
 fun appLabel(context: Context, pkg: String): String = try {
     context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() }
 } catch (_: PackageManager.NameNotFoundException) { pkg }

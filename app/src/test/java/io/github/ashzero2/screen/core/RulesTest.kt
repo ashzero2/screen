@@ -232,4 +232,27 @@ class RulesTest {
         val spent = state.copy(opensDay = noon.toLocalDate(), opens = mapOf("a" to 2))
         assertEquals(Decision.Allow, decide("a", usePass("a", spent, start), start))
     }
+
+    @Test fun leavingCountsForTodayOnly() {
+        val s = leaveApp(leaveApp(state, start), start)
+        assertEquals(2, s.leftToday(start))
+        assertEquals(0, s.leftToday(tomorrow))
+        assertEquals(1, leaveApp(s, tomorrow).leftToday(tomorrow))
+    }
+
+    @Test fun restoringReplacesLimitsAndModes() {
+        val s = restore(State(limits = mapOf("b" to Limit(1, 1)), modes = mapOf(4 to sleep)), state.copy(modes = mapOf(1 to work)), start)
+        assertEquals(mapOf("b" to Limit(1, 1)), s.limits)
+        assertEquals(mapOf(4 to sleep), s.modes)
+    }
+
+    @Test fun restoringALooserBackupDoesNotOpenWhatIsClosed() {
+        val now = at(28, 12)
+        val used = openApp("b", State(limits = mapOf("b" to Limit(1, 5)), modes = mapOf(1 to work)), now)
+        val s = restore(State(limits = mapOf("b" to Limit(50, 60))), used, now)
+        assertEquals("Work", closedBy("x", s, now))
+        assertEquals(Limit(1, 5), s.limitsOn(now.local.toLocalDate())["b"])
+        assertEquals(Limit(50, 60), s.limitsOn(now.local.toLocalDate().plusDays(1))["b"])
+        assertNull(closedBy("x", s, at(28, 18)))
+    }
 }

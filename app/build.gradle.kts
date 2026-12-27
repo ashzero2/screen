@@ -14,6 +14,9 @@ android {
         versionName = "0.1"
     }
     buildFeatures { compose = true }
+    // The licences shown in Settings come straight from art/.
+    sourceSets["main"].assets.directories.add("../art")
+    androidResources { ignoreAssetsPattern = "*.svg" }
     buildTypes {
         release {
             isMinifyEnabled = true

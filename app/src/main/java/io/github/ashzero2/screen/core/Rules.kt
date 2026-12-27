@@ -66,6 +66,8 @@ data class State(
     val grants: Map<String, Deadline> = emptyMap(),
     /** Passes spent on [opensDay]. */
     val passesUsed: Int = 0,
+    /** Times on [opensDay] the door asked and the user went elsewhere. */
+    val left: Int = 0,
     /** Apps an emergency pass is holding open. */
     val passes: Map<String, Deadline> = emptyMap(),
 ) {
@@ -89,6 +91,10 @@ data class State(
             modesAt(now.local).values.mapNotNull { m -> m.endOfRunAt(now.local)?.let { Closure(m.id, m.name, m.apps, it) } }
 
     fun passesLeft(now: Now) = PASSES_A_DAY - (if (opensDay == now.local.toLocalDate()) passesUsed else 0)
+
+    fun leftToday(now: Now) = if (opensDay == now.local.toLocalDate()) left else 0
+
+    fun opensToday(now: Now) = if (opensDay == now.local.toLocalDate()) opens.values.sum() else 0
 
     fun opensUsed(pkg: String, now: Now) = if (opensDay == now.local.toLocalDate()) opens[pkg] ?: 0 else 0
 }
@@ -150,7 +156,10 @@ fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
 
 /** Clears yesterday's counts. */
 private fun State.countsFor(today: LocalDate) =
-    if (opensDay == today) this else copy(opensDay = today, opens = emptyMap(), passesUsed = 0)
+    if (opensDay == today) this else copy(opensDay = today, opens = emptyMap(), passesUsed = 0, left = 0)
+
+/** Counts one time the user saw the door and went elsewhere. */
+fun leaveApp(state: State, now: Now): State = state.countsFor(now.local.toLocalDate()).let { it.copy(left = it.left + 1) }
 
 /** Opens a closed app for a few minutes. Does nothing if the app isn't closed or no pass is left. */
 fun usePass(pkg: String, state: State, now: Now): State {
@@ -185,4 +194,15 @@ fun changeMode(id: Int, to: Mode?, state: State, now: Now): State {
         to == null -> state.copy(modes = modes - id, laterModes = later)
         else -> state.copy(modes = modes + (id to to), laterModes = later)
     }
+}
+
+/**
+ * Replaces the limits and modes with the ones in [backup]. Each change follows the usual rules,
+ * so restoring an old, looser backup can't open an app that is closed now.
+ */
+fun restore(backup: State, state: State, now: Now): State {
+    val pkgs = state.limitsOn(now.local.toLocalDate()).keys + backup.limits.keys
+    val ids = state.modesAt(now.local).keys + backup.modes.keys
+    val limited = pkgs.fold(state) { s, pkg -> changeLimit(pkg, backup.limits[pkg], s, now) }
+    return ids.fold(limited) { s, id -> changeMode(id, backup.modes[id], s, now) }
 }

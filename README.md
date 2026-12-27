@@ -4,8 +4,8 @@ A free screen-time blocker for Android. It puts a door in front of the apps you 
 meaning to, and an owl asks before it lets you in. No account, no ads, no tracking, and no internet
 permission.
 
-"Screen" is a working name. The app is early: setup, daily limits, modes and Block now work. Settings are
-not built yet.
+"Screen" is a working name. The app is early: every screen is built, but it has only run on an
+emulator so far.
 
 ## Progress
 
@@ -14,7 +14,7 @@ not built yet.
 - [x] 3. Setup and Home
 - [x] 4. Modes with schedules, Block now and emergency passes
 - [ ] 5. Reliability (works on the emulator, still to be tested on real phones)
-- [ ] 6. Usage, settings, backup, dark mode and large text
+- [x] 6. Usage, settings, backup, dark mode and large text
 - [ ] 7. Release
 
 ## How it works
@@ -25,6 +25,8 @@ not built yet.
 - When a limited app opens, an overlay covers it at once. `BlockActivity` then takes over
   underneath, which makes the app pause. Both show the same `BlockView`.
 - It does not use the Accessibility permission.
+- A backup is a JSON file with the limits and modes. Restoring one follows the same rules as changing
+  them by hand, so an old, looser backup can't open an app that is closed now.
 - If the phone shuts the blocker down, `WatchdogJob` starts it again within about 15 minutes. If Android
   refuses, it sends a notification instead. Home says when blocking was off, and for how long.
 - A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow.
@@ -74,4 +76,4 @@ tools/measure.sh 200
 - [Familjen Grotesk](https://github.com/Familjen-Sthlm/Familjen-Grotesk) and
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), SIL Open Font Licence
 
-Their licences are in `art/`.
+Their licences are in `art/`, and the app shows them under Settings.

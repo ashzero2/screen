@@ -85,12 +85,13 @@ fun Page(back: (() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit 
 @Composable
 fun Modifier.scrollable() = verticalScroll(rememberScrollState())
 
-/** The two main places, at the bottom of each. */
+/** The three main places, at the bottom of each. */
 @Composable
-fun Tabs(modes: Boolean, open: (String) -> Unit) = Row(Modifier.fillMaxWidth().background(colorResource(R.color.surface))
+fun Tabs(at: String, open: (String) -> Unit) = Row(Modifier.fillMaxWidth().background(colorResource(R.color.surface))
     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).selectableGroup()) {
     @Composable
-    fun tab(on: Boolean, icon: Int, label: Int, to: String) {
+    fun tab(icon: Int, label: Int, to: String) {
+        val on = at == to
         val color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
         Column(Modifier.weight(1f).selectable(on, role = Role.Tab) { open(to) }.heightIn(min = 60.dp).padding(vertical = 6.dp),
             Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
@@ -99,8 +100,9 @@ fun Tabs(modes: Boolean, open: (String) -> Unit) = Row(Modifier.fillMaxWidth().b
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
         }
     }
-    tab(!modes, R.drawable.ic_home, R.string.home, "home")
-    tab(modes, R.drawable.ic_modes, R.string.modes, "modes")
+    tab(R.drawable.ic_home, R.string.home, "home")
+    tab(R.drawable.ic_modes, R.string.modes, "modes")
+    tab(R.drawable.ic_usage, R.string.usage, "usage")
 }
 
 @Composable

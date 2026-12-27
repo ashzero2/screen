@@ -2,6 +2,7 @@ package io.github.ashzero2.screen
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,6 +30,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 
 /** Everything the screens show, read together so they never disagree. */
 private data class Snapshot(val state: State, val now: Now, val usage: Boolean, val overlay: Boolean, val note: Note?) {
@@ -37,6 +41,13 @@ private data class Snapshot(val state: State, val now: Now, val usage: Boolean, 
 
 /** Keeps an unsaved mode through rotation. */
 private val modeSaver = Saver<Mode?, String>({ it?.toJson()?.toString().orEmpty() }, { if (it.isEmpty()) null else JSONObject(it).toMode() })
+
+private val LICENCES = listOf(
+    R.string.licence_owl to "LICENSE-owl.txt",
+    R.string.licence_headings to "LICENSE-familjen-grotesk.txt",
+    R.string.licence_body to "LICENSE-atkinson-hyperlegible-next.txt",
+    R.string.licence_android to "LICENSE-apache-2.0.txt",
+)
 
 class MainActivity : ComponentActivity() {
     private lateinit var snapshot: MutableState<Snapshot>
@@ -75,11 +86,7 @@ class MainActivity : ComponentActivity() {
             note is Note.Stopped && note.background -> Intent(Intent.ACTION_VIEW, Uri.parse("https://dontkillmyapp.com"))
             else -> askToRunInBackground(this)
         }
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            openAppInfo()
-        }
+        open(intent)
         if (note is Note.Stopped) closeNote(note)
     }
 
@@ -110,7 +117,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The open screens, newest last: "welcome", "apps", "limit:<package>", "access", "ready:<package>",
-     * "home", "modes", "mode", "modeApps", "closeFor:<mode id, or 0 for Block now>". */
+     * "home", "modes", "mode", "modeApps", "usage", "settings", "licences", "closeFor:<mode id, or 0 for Block now>". */
     @Composable
     private fun Screens(s: Snapshot) {
         val context = LocalContext.current
@@ -153,12 +160,35 @@ class MainActivity : ComponentActivity() {
             } else Access(!s.usage, { openPermission(!s.usage) }, ::openAppInfo, ::home)
             "ready" -> Ready(appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
             "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
-                { go("closeFor:0") }, s.note, ::act, ::closeNote) { Tabs(false, ::tab) }
+                { go("closeFor:0") }, s.note, ::act, ::closeNote, { go("settings") }) { Tabs("home", ::tab) }
             "modes" -> ModesScreen(s.state, s.now, { id ->
                 draft = saved[id] ?: suggested.find { it.id == id }
                     ?: suggested[1].copy(id = maxOf(FIRST_OWN_MODE, (saved.keys.maxOrNull() ?: 0) + 1), name = "")
                 go("mode")
-            }) { Tabs(true, ::tab) }
+            }) { Tabs("modes", ::tab) }
+            "usage" -> {
+                // Once a minute is enough: that is the smallest amount shown.
+                val times by produceState<List<AppTime>?>(null, s.usage, s.now.local.minute) {
+                    value = withContext(Dispatchers.IO) { appTimesToday(context).orEmpty() }
+                }
+                UsageScreen(s.state, s.now, times, s.usage, { openPermission(true) }) { Tabs("usage", ::tab) }
+            }
+            "settings" -> {
+                SettingsScreen(needs(s), message, ::back,
+                    save = { message = null; saveBackup.launch("screen-backup-$today.json") },
+                    restore = { message = null; openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                    source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ashzero2/screen"))) },
+                    licences = { go("licences") })
+                backup?.let { b ->
+                    RestoreDialog(b, { backup = null }) {
+                        change { restore(b, it, now(context)) }
+                        backup = null
+                        val waiting = Store.state(context).run { later.isNotEmpty() || laterModes.isNotEmpty() }
+                        message = getString(if (waiting) R.string.backup_restored_waiting else R.string.backup_restored)
+                    }
+                }
+            }
+            "licences" -> Licences(remember { LICENCES.map { (title, file) -> title to assets.open(file).bufferedReader().readText() } }, ::back)
             "mode" -> draft?.let { d ->
                 ModeScreen(d, saved[d.id], s.state, s.now, ::back, { draft = it }, { go("modeApps") },
                     save = { change { changeMode(d.id, d.copy(name = d.name.trim()), it, now(context)) }; back() },
@@ -180,6 +210,68 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun needs(s: Snapshot) = listOfNotNull(
+        Need(R.string.need_usage, R.string.need_usage_body, s.usage) { openPermission(true) },
+        Need(R.string.need_overlay, R.string.need_overlay_body, s.overlay) { openPermission(false) },
+        mayRunInBackground(this).let { on ->
+            Need(R.string.need_background, R.string.need_background_body, on) {
+                open(if (on) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else askToRunInBackground(this))
+            }
+        },
+        Need(R.string.need_notifications, R.string.need_notifications_body, getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        },
+    )
+
+    /** The result of saving or restoring, shown in Settings. */
+    private var message by mutableStateOf<String?>(null)
+    /** A backup that has been read and is waiting for the user's yes. */
+    private var backup by mutableStateOf<State?>(null)
+
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val text = Store.state(this@MainActivity).toBackup(now(this@MainActivity))
+            message = getString(withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                    R.string.backup_saved
+                } catch (_: Exception) {
+                    R.string.backup_not_saved
+                }
+            })
+        }
+    }
+
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            // Other apps supply this file, so anything can be wrong with it.
+            backup = withContext(Dispatchers.IO) {
+                try {
+                    val text = contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(1_000_000) }.decodeToString()
+                    readBackup(text, neverLimited(this@MainActivity))
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (backup == null) message = getString(R.string.backup_bad)
+        }
+    }
+
+    /** Reads at most [max] bytes, so a huge file can't use up the memory. */
+    private fun InputStream.readNBytesCompat(max: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8_192)
+        while (out.size() <= max) out.write(buffer, 0, read(buffer).also { if (it < 0) return out.toByteArray() })
+        throw IOException("too large")
+    }
+
+    /** Opens another app's screen, or App info where a phone doesn't have it. */
+    private fun open(intent: Intent) = try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        openAppInfo()
     }
 
     private fun isInstalled(pkg: String) = packageManager.getLaunchIntentForPackage(pkg) != null

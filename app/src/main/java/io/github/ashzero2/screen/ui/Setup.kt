@@ -36,12 +36,7 @@ fun LimitScreen(name: String, current: Limit?, waits: (Limit?) -> Boolean, back:
     var minutes by rememberSaveable { mutableIntStateOf((current ?: SUGGESTED).minutes) }
     val choice = Limit(opens, minutes)
     Page(back, bottom = {
-        val total = opens * minutes
-        val time = when {
-            total < 60 -> stringResource(R.string.time_min, total)
-            total % 60 == 0 -> stringResource(R.string.time_h, total / 60)
-            else -> stringResource(R.string.time_h_min, total / 60, total % 60)
-        }
+        val time = duration(opens * minutes)
         Text(stringResource(R.string.limit_total, time), Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
         if (current != null && choice != current && waits(choice)) Soft(stringResource(R.string.limit_waits, name), Modifier.fillMaxWidth())
         Spacer(Modifier.height(2.dp))

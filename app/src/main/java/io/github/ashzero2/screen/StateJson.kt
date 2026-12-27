@@ -36,6 +36,7 @@ fun State.toJson(): JSONObject = JSONObject().apply {
     put("opens", JSONObject(opens))
     put("grants", JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
     put("passesUsed", passesUsed)
+    put("left", left)
     put("passes", JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
 }
 
@@ -59,8 +60,23 @@ fun JSONObject.toState(): State {
         opens = getJSONObject("opens").let { o -> o.toMap(o::getInt) },
         grants = getJSONObject("grants").deadlines(),
         passesUsed = optInt("passesUsed"),
+        left = optInt("left"),
         passes = optJSONObject("passes")?.deadlines().orEmpty(),
     )
+}
+
+/** Only the limits and modes in force. Today's counts stay on the phone. */
+fun State.toBackup(now: Now): String =
+    State(limits = limitsOn(now.local.toLocalDate()), modes = modesAt(now.local)).toJson().put("backup", "screen").toString(2)
+
+/** Throws if [text] is not a usable backup. Apps in [never] are dropped, because blocking them could make the phone unusable. */
+fun readBackup(text: String, never: Set<String>): State {
+    val json = JSONObject(text)
+    require(json.optString("backup") == "screen") { "not a backup" }
+    val s = json.toState()
+    require(s.limits.values.all { it.opens > 0 && it.minutes > 0 } && s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }) { "bad numbers" }
+    return State(limits = s.limits - never,
+        modes = s.modes.mapValues { (_, m) -> m.copy(apps = m.apps - never) }.filterValues { it.apps.isNotEmpty() })
 }
 
 fun Mode.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("apps", JSONArray(apps))

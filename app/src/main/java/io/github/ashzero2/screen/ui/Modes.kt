@@ -202,11 +202,11 @@ private fun TimeDialog(title: String, time: LocalTime, close: () -> Unit, done: 
 }
 
 @Composable
-private fun Ask(title: String, close: () -> Unit, done: () -> Unit, content: @Composable ColumnScope.() -> Unit) = AlertDialog(
+fun Ask(title: String, close: () -> Unit, done: () -> Unit, confirm: Int = R.string.done, content: @Composable ColumnScope.() -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
     text = { Column(Modifier.fillMaxWidth().scrollable(), horizontalAlignment = Alignment.CenterHorizontally, content = content) },
-    confirmButton = { QuietButton(stringResource(R.string.done), onClick = done) },
+    confirmButton = { QuietButton(stringResource(confirm), onClick = done) },
     dismissButton = { QuietButton(stringResource(R.string.cancel), onClick = close) },
     containerColor = MaterialTheme.colorScheme.background,
 )
