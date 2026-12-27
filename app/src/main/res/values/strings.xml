@@ -1,0 +1,18 @@
+<resources>
+    <!-- Working name. The final one is chosen before release. -->
+    <string name="app_name">Screen</string>
+    <string name="usage_title">Let us see which app is open</string>
+    <string name="usage_body">That’s how we know when a limited app opens. We can’t see messages, photos or anything you type.</string>
+    <string name="usage_place">Usage access</string>
+    <string name="overlay_title">Let us cover it</string>
+    <string name="overlay_body">This is how the door appears in front of an app when you open it.</string>
+    <string name="overlay_place">Display over other apps</string>
+    <string name="find_row">Find %1$s in %2$s.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="ready_title">Blocking is on</string>
+    <string name="ready_none">No apps have a limit yet.</string>
+    <plurals name="ready_some">
+        <item quantity="one">%d app has a limit.</item>
+        <item quantity="other">%d apps have a limit.</item>
+    </plurals>
+</resources>

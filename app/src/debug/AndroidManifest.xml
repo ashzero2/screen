@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- A second launcher icon for trying the blocker before its real screens exist. -->
+        <activity android:name=".ControlsActivity" android:exported="true" android:label="Screen controls"
+            android:taskAffinity=".controls" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Only adb can hold DUMP, so other apps cannot change rules through this. -->
+        <receiver android:name=".TestReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

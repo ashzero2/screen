@@ -1,0 +1,59 @@
+package io.github.ashzero2.screen.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+class RulesTest {
+    private val noon = LocalDateTime.of(2026, 12, 26, 12, 0)
+    private val start = Now(wall = 1_000_000, elapsed = 5_000, boot = 1, local = noon)
+    private val state = State(limits = mapOf("a" to Limit(opens = 2, minutes = 5)))
+    private fun Now.plus(ms: Long) = copy(wall = wall + ms, elapsed = elapsed + ms, local = local.plusNanos(ms * 1_000_000))
+
+    @Test fun unlistedAppIsAllowed() = assertEquals(Decision.Allow, decide("other", state, start))
+
+    @Test fun sessionRunsThenPausesThenBlocks() {
+        assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", state, start))
+        val once = openApp("a", state, start)
+        assertEquals(Decision.Allow, decide("a", once, start.plus(299_999)))
+        val later = start.plus(300_000)
+        assertEquals(Decision.Pause(1, Limit(2, 5)), decide("a", once, later))
+        val twice = openApp("a", once, later)
+        assertEquals(Decision.Block(Reason.NO_OPENS_LEFT), decide("a", twice, later.plus(300_000)))
+    }
+
+    @Test fun doubleTapSpendsOneOpen() {
+        val once = openApp("a", state, start)
+        assertSame(once, openApp("a", once, start))
+    }
+
+    @Test fun opensResetNextDay() {
+        val once = openApp("a", state, start)
+        assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", once, start.plus(24 * 3_600_000L)))
+    }
+
+    @Test fun blockNowOverridesRunningSession() {
+        val s = openApp("a", state, start).copy(blockNow = Deadline.after(start, 60_000))
+        assertEquals(Decision.Block(Reason.BLOCK_NOW), decide("a", s, start))
+    }
+
+    @Test fun changingTheClockDoesNotShortenBlockNow() {
+        val d = Deadline.after(start, 60_000)
+        val moved = start.copy(wall = start.wall + 86_400_000, local = noon.plusDays(1), elapsed = start.elapsed + 1_000)
+        assertEquals(59_000, d.remaining(moved))
+    }
+
+    @Test fun deadlineUsesWallClockAfterReboot() {
+        val d = Deadline.after(start, 60_000)
+        assertEquals(40_000, d.remaining(start.copy(wall = start.wall + 20_000, elapsed = 100, boot = 2)))
+    }
+
+    @Test fun overnightSchedule() {
+        val night = Schedule(LocalTime.of(22, 0), LocalTime.of(6, 0))
+        assertTrue(night.contains(LocalTime.of(23, 0)) && night.contains(LocalTime.of(5, 59)))
+        assertTrue(!night.contains(LocalTime.of(6, 0)) && !night.contains(LocalTime.of(12, 0)))
+    }
+}
