@@ -18,6 +18,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import io.github.ashzero2.screen.core.*
 
@@ -67,6 +69,8 @@ class BlockerService : Service() {
         super.onCreate()
         running = this
         startInForeground()
+        // Load the fonts now, so the first block of the day is not the slow one.
+        resources.getFont(R.font.familjen_grotesk); resources.getFont(R.font.atkinson_hyperlegible_next)
         reportGap()
         resetTracker()
         registerReceiver(phone, IntentFilter().apply {
@@ -130,8 +134,9 @@ class BlockerService : Service() {
         current.lastTry = now.elapsed
         current.tries++
         // The overlay covers at once. The activity takes over underneath and makes the app pause.
-        main.post { showOverlay(pkg) }
-        startActivity(BlockActivity.intent(this, pkg))
+        val ended = current.midSession && pkg in Store.state(this).grants
+        main.post { showOverlay(pkg, ended) }
+        startActivity(BlockActivity.intent(this, pkg, ended))
     }
 
     /** True in the short time between the app pausing and the block activity being drawn. */
@@ -151,19 +156,34 @@ class BlockerService : Service() {
         else EventLog.add(this, "BLOCKED $pkg detected=${a.detectedAt - a.openedAt} drawn=${drawn - a.openedAt} via=$via")
     }
 
-    private fun showOverlay(pkg: String) {
-        if (overlay != null) return
-        val decision = decide(pkg, Store.state(this), now(this))
-        if (decision == Decision.Allow || attempt?.pkg != pkg) return
-        val view = pauseView(this, pkg, decision, onLeave = { goHome(this); hideOverlay() }, onOpen = {
-            Store.update(this) { openApp(pkg, it, now(this)) }
-            EventLog.add(this, "OPENED $pkg")
+    private fun showOverlay(pkg: String, ended: Boolean) {
+        if (overlay != null || attempt?.pkg != pkg) return
+        if (decide(pkg, Store.state(this), now(this)) == Decision.Allow) return
+        val view = BlockView(this, pkg, ended, onLeave = { goHome(this); hideOverlay() }, onOpen = {
+            Store.open(this, pkg)
             BlockActivity.current?.finish()
             hideOverlay()
-        })
+        }, onAllowed = ::hideOverlay)
+        // Cover the whole screen, bars included, and keep our own text clear of them.
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(i.left, i.top, i.right, i.bottom)
+            } else @Suppress("DEPRECATION") v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            insets
+        }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.OPAQUE).apply { title = "BlockOverlay" }
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR,
+            PixelFormat.OPAQUE).apply {
+            title = "BlockOverlay"
+            if (Build.VERSION.SDK_INT >= 30) {
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
         try {
             getSystemService(WindowManager::class.java).addView(view, params)
         } catch (e: WindowManager.BadTokenException) {
@@ -171,6 +191,10 @@ class BlockerService : Service() {
             return
         }
         overlay = view
+        if (Build.VERSION.SDK_INT >= 30) {
+            val dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            view.windowInsetsController?.setSystemBarsAppearance(if (resources.getBoolean(R.bool.light)) dark else 0, dark)
+        }
         view.viewTreeObserver.registerFrameCommitCallback { onBlockDrawn(pkg, "overlay") }
     }
 

@@ -3,4 +3,5 @@
     <color name="ground">#12343B</color>
     <color name="soft">#AFC6C2</color>
     <color name="surface">#1C444C</color>
+    <bool name="light">false</bool>
 </resources>

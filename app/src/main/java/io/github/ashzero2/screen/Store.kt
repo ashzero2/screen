@@ -40,6 +40,12 @@ object Store {
         cached = next
     }
 
+    /** The user chose to open [pkg]: spend one open and start its session. */
+    fun open(context: Context, pkg: String) {
+        update(context) { openApp(pkg, it, now(context)) }
+        EventLog.add(context, "OPENED $pkg")
+    }
+
     /** Small facts about the service, not the user's rules. */
     fun prefs(context: Context) = context.getSharedPreferences("service", Context.MODE_PRIVATE)!!
 

@@ -121,7 +121,7 @@ class ControlsActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(50, 20, 50, 0); addView(opens); addView(minutes) }
         AlertDialog.Builder(this).setTitle("Opens a day, then minutes each").setView(box)
             .setPositiveButton("Save") { _, _ ->
-                val limit = Limit(opens.text.toString().toIntOrNull() ?: current.opens,
+                val limit = Limit((opens.text.toString().toIntOrNull() ?: current.opens).coerceAtLeast(1),
                     (minutes.text.toString().toIntOrNull() ?: current.minutes).coerceAtLeast(1))
                 change { s -> s.copy(limits = s.limits.mapValues { limit }) }
             }.setNegativeButton("Cancel", null).show()

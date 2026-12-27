@@ -9,7 +9,7 @@ permission.
 ## Progress
 
 - [x] 1. Foundation: project, colours, fonts, art and the tested blocker
-- [ ] 2. Core block: the pause, time's up and no opens left screens
+- [x] 2. Core block: the pause, time's up and no opens left screens
 - [ ] 3. Setup and Home
 - [ ] 4. Modes with schedules, Block now and emergency passes
 - [ ] 5. Reliability on real phones
@@ -22,7 +22,7 @@ permission.
   and `Rules` decides whether to allow, pause or block it.
 - `BlockerService` reads Android's usage events every 250 ms while the screen is on.
 - When a limited app opens, an overlay covers it at once. `BlockActivity` then takes over
-  underneath, which makes the app pause.
+  underneath, which makes the app pause. Both show the same `BlockView`.
 - It does not use the Accessibility permission.
 - Rules and today's counts are saved in one JSON file on the phone (`Store`, `StateJson`).
 - Colours live in `res/values/colors.xml` and `values-night`. The app and the block screen share them.
@@ -55,6 +55,7 @@ tools/measure.sh 200
 - After a restart, Android delays the startup signal, so there is a gap of about 30 seconds before
   blocking resumes.
 - Picture-in-picture and floating windows are not tested.
+- A session that runs past midnight counts towards the day it started.
 - Sessions count real time from the moment you tap Open, including time spent in other apps.
 - Daily limits follow the phone's date, so changing the date resets them. Block now is not affected.
 

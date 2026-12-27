@@ -7,4 +7,5 @@
     <!-- Teal means closed, yellow means open. -->
     <color name="closed">#2F6F69</color>
     <color name="open">#F7BC45</color>
+    <bool name="light">true</bool>
 </resources>

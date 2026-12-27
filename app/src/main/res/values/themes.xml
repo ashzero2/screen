@@ -6,5 +6,9 @@
     </style>
     <style name="Screen.Block">
         <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
     </style>
 </resources>

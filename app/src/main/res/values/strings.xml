@@ -15,4 +15,44 @@
         <item quantity="one">%d app has a limit.</item>
         <item quantity="other">%d apps have a limit.</item>
     </plurals>
+
+    <string name="leave">Leave it</string>
+    <string name="pause_title">Open %1$s?</string>
+    <string name="pause_unused">You haven’t opened it today.</string>
+    <plurals name="pause_used">
+        <item quantity="one">You have opened it once today.</item>
+        <item quantity="other">You have opened it %d times today.</item>
+    </plurals>
+    <plurals name="pause_left">
+        <item quantity="one">One open is left.</item>
+        <item quantity="other">%d opens are left.</item>
+    </plurals>
+    <plurals name="open_for">
+        <item quantity="one">Open for %d minute</item>
+        <item quantity="other">Open for %d minutes</item>
+    </plurals>
+    <plurals name="time_up_title">
+        <item quantity="one">Your minute is up</item>
+        <item quantity="other">Your %d minutes are up</item>
+    </plurals>
+    <plurals name="time_up_body">
+        <item quantity="one">You have one open of %2$s left today. Staying uses it.</item>
+        <item quantity="other">You have %1$d opens of %2$s left today. Staying uses one.</item>
+    </plurals>
+    <plurals name="stay_for">
+        <item quantity="one">Stay %d more minute</item>
+        <item quantity="other">Stay %d more minutes</item>
+    </plurals>
+    <string name="no_opens_title">No opens left today</string>
+    <plurals name="no_opens_body">
+        <item quantity="one">You’ve used your one open. %2$s opens again at midnight.</item>
+        <item quantity="other">You’ve used all %1$d. %2$s opens again at midnight.</item>
+    </plurals>
+    <string name="closed_until">%1$s is closed until %2$s</string>
+    <string name="closed_schedule">Your schedule closes it at this time of day.</string>
+    <string name="closed_now">%1$s is closed for now</string>
+    <plurals name="closed_now_body">
+        <item quantity="one">Block now is on for %d more minute.</item>
+        <item quantity="other">Block now is on for %d more minutes.</item>
+    </plurals>
 </resources>

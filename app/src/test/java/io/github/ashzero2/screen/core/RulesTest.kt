@@ -35,6 +35,33 @@ class RulesTest {
         assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", once, start.plus(24 * 3_600_000L)))
     }
 
+    @Test fun noOpensLeftEndsAtMidnight() {
+        val late = start.copy(local = LocalDateTime.of(2026, 12, 31, 23, 50))
+        val spent = state.copy(opensDay = late.local.toLocalDate(), opens = mapOf("a" to 2))
+        assertEquals(Decision.Block(Reason.NO_OPENS_LEFT), decide("a", spent, late.plus(599_999)))
+        assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", spent, late.plus(600_000)))
+    }
+
+    @Test fun sessionAcrossMidnightRunsOnAndCountsForTheOldDay() {
+        val late = start.copy(local = LocalDateTime.of(2026, 12, 26, 23, 58))
+        val open = openApp("a", state, late)
+        assertEquals(Decision.Allow, decide("a", open, late.plus(299_999)))
+        assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", open, late.plus(300_000)))
+    }
+
+    @Test fun firstOpenOfTheDayClearsYesterdaysCounts() {
+        val old = state.copy(opensDay = noon.toLocalDate().minusDays(1), opens = mapOf("a" to 2, "b" to 9))
+        assertEquals(mapOf("a" to 1), openApp("a", old, start).opens)
+    }
+
+    @Test fun appsKeepTheirOwnLimits() {
+        val two = State(limits = mapOf("a" to Limit(1, 5), "b" to Limit(3, 10)))
+        val s = openApp("a", two, start)
+        assertEquals(Decision.Block(Reason.NO_OPENS_LEFT), decide("a", s, start.plus(300_000)))
+        assertEquals(Decision.Pause(0, Limit(3, 10)), decide("b", s, start.plus(300_000)))
+        assertEquals(Decision.Allow, decide("b", openApp("b", s, start), start.plus(599_999)))
+    }
+
     @Test fun blockNowOverridesRunningSession() {
         val s = openApp("a", state, start).copy(blockNow = Deadline.after(start, 60_000))
         assertEquals(Decision.Block(Reason.BLOCK_NOW), decide("a", s, start))
