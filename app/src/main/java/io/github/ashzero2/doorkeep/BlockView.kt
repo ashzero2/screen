@@ -10,7 +10,6 @@ import android.graphics.text.LineBreaker
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -33,6 +32,13 @@ fun clock(context: Context, t: LocalDateTime): String {
     return DateFormat.getTimeFormat(context).format(Date.from(minute.atZone(ZoneId.systemDefault()).toInstant()))
 }
 
+/** "45 min", "2 h" or "1 h 30 min". */
+fun durationText(context: Context, minutes: Int): String = when {
+    minutes < 60 -> context.getString(R.string.time_min, minutes)
+    minutes % 60 == 0 -> context.getString(R.string.time_h, minutes / 60)
+    else -> context.getString(R.string.time_h_min, minutes / 60, minutes % 60)
+}
+
 /**
  * The door shown in front of a limited app. The overlay and [BlockActivity] both use it.
  *
@@ -50,17 +56,18 @@ class BlockView(
     private val onAllowed: () -> Unit,
 ) : FrameLayout(context) {
     private data class Words(val art: Int, val title: String, val body: String, val open: String?,
-        val leave: Int = R.string.leave, val pass: String? = null)
+        val leave: Int = R.string.leave, val pass: String? = null, val wait: Int = 0)
 
     private val name = appLabel(context, pkg)
     private var shown: Words? = null
     private var shownAt = 0L
     private var askingForPass = false
+    private var openButton: Button? = null
 
     private val refresh = object : Runnable {
         override fun run() {
             show()
-            postDelayed(this, 1_000)
+            postDelayed(this, if (secondsToWait() > 0) 200 else 1_000)
         }
     }
 
@@ -72,7 +79,7 @@ class BlockView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         shownAt = SystemClock.elapsedRealtime()
-        postDelayed(refresh, 1_000)
+        post(refresh)
     }
 
     override fun onDetachedFromWindow() {
@@ -85,13 +92,30 @@ class BlockView(
         val state = Store.state(context)
         val words = when (val d = decide(pkg, state, now)) {
             Decision.Allow -> return onAllowed()
-            is Decision.Pause -> if (ended) timeUp(d) else pause(d)
+            is Decision.Pause -> (if (d.limit.daily) daily(d, state, now) else if (ended) timeUp(d) else pause(d)).copy(wait = state.waitFor(pkg, now))
             is Decision.Block -> if (askingForPass && state.passesLeft(now) > 0) pass(state, now) else closed(d.by, state, now)
         }
-        if (words == shown) return
-        shown = words
-        removeAllViews()
-        addView(layout(words))
+        if (words != shown) {
+            shown = words
+            openButton = null
+            removeAllViews()
+            addView(layout(words))
+        }
+        // Only the button changes while it counts down, so the rest of the screen stays still.
+        openButton?.let { b ->
+            val wait = secondsToWait()
+            val label = if (wait > 0) plural(R.plurals.open_wait, wait, wait) else words.open
+            if (b.text != label) b.text = label
+            b.isEnabled = wait == 0
+            b.alpha = if (wait > 0) 0.6f else 1f
+        }
+    }
+
+    /** Whole seconds until the door can be opened. Leaving never has to wait. */
+    private fun secondsToWait(): Int {
+        val wait = (shown?.wait ?: 0) * 1_000L
+        val passed = if (shownAt == 0L) 0 else SystemClock.elapsedRealtime() - shownAt
+        return ((wait - passed + 999) / 1_000).coerceAtLeast(0).toInt()
     }
 
     private fun plural(id: Int, count: Int, vararg args: Any) = resources.getQuantityString(id, count, *args)
@@ -99,35 +123,43 @@ class BlockView(
     private fun pause(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
         val used = if (d.used == 0) context.getString(R.string.pause_unused) else plural(R.plurals.pause_used, d.used, d.used)
-        return Words(R.drawable.keeper_ajar, context.getString(R.string.pause_title, name),
+        return Words(R.drawable.owl_peek, context.getString(R.string.pause_title, name),
             used + " " + plural(R.plurals.pause_left, left, left),
             plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes))
     }
 
+    private fun daily(d: Decision.Pause, state: State, now: Now): Words {
+        val left = ((d.limit.minutes * 60_000L - state.spentOn(pkg, now) + 59_999) / 60_000).toInt()
+        return Words(R.drawable.owl_peek, context.getString(R.string.pause_title, name),
+            context.getString(R.string.daily_left, durationText(context, left), durationText(context, d.limit.minutes)), context.getString(R.string.open_app, name))
+    }
+
     private fun timeUp(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
-        return Words(R.drawable.keeper_ajar, plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
+        return Words(R.drawable.owl_stand, plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
             plural(R.plurals.time_up_body, left, left, name), plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes))
     }
 
     private fun closed(by: Closure?, state: State, now: Now): Words {
         val (title, body) = when {
             by == null -> {
-                val opens = state.limitsOn(now.local.toLocalDate()).getValue(pkg).opens
-                context.getString(R.string.no_opens_title) to plural(R.plurals.no_opens_body, opens, opens, name)
+                val limit = state.limitsOn(now.local.toLocalDate()).getValue(pkg)
+                val opens = limit.opens
+                if (limit.daily) context.getString(R.string.daily_over_title) to plural(R.plurals.daily_over_body, limit.minutes, limit.minutes, name)
+                else context.getString(R.string.no_opens_title) to plural(R.plurals.no_opens_body, opens, opens, name)
             }
             else -> context.getString(R.string.closed_until, name, clock(context, by.until)) to
                 if (by.mode == 0) context.getString(R.string.closed_block_now)
                 else context.getString(R.string.closed_mode, by.name)
         }
         val left = state.passesLeft(now)
-        return Words(R.drawable.keeper_closed, title, body, null,
+        return Words(if (by == null) R.drawable.owl_sleep else R.drawable.owl_blocked, title, body, null,
             pass = if (left > 0) plural(R.plurals.pass_offer, left, left) else null)
     }
 
     private fun pass(state: State, now: Now): Words {
         val after = state.passesLeft(now) - 1
-        return Words(R.drawable.keeper_ajar, context.getString(R.string.pass_title, name),
+        return Words(R.drawable.owl_peek, context.getString(R.string.pass_title, name),
             plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES) + " " +
                 if (after == 0) context.getString(R.string.pass_last) else plural(R.plurals.pass_after, after, after),
             context.getString(R.string.pass_use), leave = R.string.pass_keep)
@@ -139,15 +171,14 @@ class BlockView(
     private fun layout(w: Words): View {
         val config = resources.configuration
         val artHeight = keeperHeight(config)
-        val roomy = artHeight > 200
+        val roomy = artHeight > 180
         val sideways = config.screenHeightDp < 480
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         if (artHeight > 0) content.addView(ImageView(context).apply {
             setImageResource(w.art)
+            scaleType = if (roomy) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_START
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO // the text says the same thing
-        }, LinearLayout.LayoutParams(dp(artHeight * 248 / 272), dp(artHeight)).apply {
-            gravity = if (roomy) Gravity.CENTER_HORIZONTAL else Gravity.START
-        })
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(artHeight)))
         content.addView(text(w.title, 42f, R.color.ink, R.font.familjen_grotesk, 600).apply {
             // Older Android versions scale large headings until single words no longer fit.
             setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize.coerceAtMost(dp(60).toFloat()))
@@ -177,7 +208,7 @@ class BlockView(
                         onAllowed()
                     }
                 }
-            } ?: w.pass?.let { button(it, filled = false) { askingForPass = true; shownAt = SystemClock.elapsedRealtime(); show() } }
+            }?.also { openButton = it } ?: w.pass?.let { button(it, filled = false) { askingForPass = true; shownAt = SystemClock.elapsedRealtime(); show() } }
             addView(LinearLayout(context).apply {
                 orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 listOfNotNull(leave, open).forEachIndexed { i, b ->

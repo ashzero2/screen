@@ -255,4 +255,55 @@ class RulesTest {
         assertEquals(Limit(50, 60), s.limitsOn(now.local.toLocalDate().plusDays(1))["b"])
         assertNull(closedBy("x", s, at(28, 18)))
     }
+
+    private val daily = State(limits = mapOf("a" to Limit(0, 30)))
+    private fun spend(minutes: Int, s: State, now: Now) = addSpent(mapOf("a" to minutes * 60_000L), s, now)
+
+    @Test fun dailyTotalAsksThenClosesWhenUsedUp() {
+        assertEquals(Decision.Pause(0, Limit(0, 30)), decide("a", daily, start))
+        val open = openApp("a", daily, start)
+        assertEquals(Decision.Allow, decide("a", spend(29, open, start), start.plus(29 * 60_000L)))
+        assertEquals(Decision.Block(null), decide("a", spend(30, open, start), start.plus(30 * 60_000L)))
+    }
+
+    @Test fun dailyTotalCountsOnlyTimeInTheApp() {
+        val open = spend(10, openApp("a", daily, start), start)
+        assertEquals(20 * 60_000L, open.timeLeft("a", start.plus(3 * 3_600_000L)))
+        assertEquals(Decision.Pause(1, Limit(0, 30)), decide("a", endSession("a", open), start.plus(3 * 3_600_000L)))
+    }
+
+    @Test fun dailyTotalResetsNextDay() {
+        val used = spend(30, openApp("a", daily, start), start)
+        assertEquals(Decision.Pause(0, Limit(0, 30)), decide("a", endSession("a", used), start.plus(24 * 3_600_000L)))
+    }
+
+    @Test fun timeSpentCarriesOverWhenTheLimitChangesKind() {
+        val used = spend(10, openApp("a", state, start), start) // 2 opens of 5 minutes, so 10 in all
+        val changed = changeLimit("a", Limit(0, 10), endSession("a", used), start)
+        assertEquals(Decision.Block(null), decide("a", changed, start))
+    }
+
+    @Test fun switchingKindOnlyWaitsWhenItAllowsMoreTime() {
+        val used = openApp("a", state, start)
+        assertEquals(false, mustWait("a", Limit(0, 10), used, start))
+        assertTrue(mustWait("a", Limit(0, 11), used, start))
+    }
+
+    @Test fun timeLeftFollowsTheSessionOrThePass() {
+        assertNull(state.timeLeft("a", start))
+        assertEquals(240_000L, openApp("a", state, start).timeLeft("a", start.plus(60_000)))
+    }
+
+    @Test fun waitCanGrowWithEveryOpen() {
+        val growing = state.copy(limits = mapOf("a" to Limit(10, 5)), wait = WAIT_GROWS)
+        assertEquals(3, growing.waitFor("a", start))
+        assertEquals(6, openApp("a", growing, start).waitFor("a", start))
+        assertEquals(15, growing.copy(opensDay = noon.toLocalDate(), opens = mapOf("a" to 9)).waitFor("a", start))
+        assertEquals(5, state.waitFor("a", start))
+    }
+
+    @Test fun savingsAreNeverNegative() {
+        val hour = 3_600_000L
+        assertEquals(7 * hour / 2, savedAWeek(mapOf("a" to hour, "b" to hour / 10), Limit(0, 30)))
+    }
 }

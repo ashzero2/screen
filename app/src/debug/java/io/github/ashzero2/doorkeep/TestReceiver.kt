@@ -27,6 +27,9 @@ class TestReceiver : BroadcastReceiver() {
             State(
                 limits = limits,
                 modes = schedule?.let { (a, b) -> mapOf(9 to Mode(9, "Test", limits.keys, DayOfWeek.entries.toSet(), a, b)) }.orEmpty(),
+                // No wait unless a test asks for one, so the other scripts stay quick.
+                wait = intent.getIntExtra("wait", 0),
+                warn = intent.getIntExtra("warn", 2),
                 timed = if (block > 0) listOf(Timed(0, "", limits.keys, Deadline.after(now(context), block * 1000L))) else emptyList(),
             )
         }

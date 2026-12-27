@@ -37,6 +37,9 @@ fun State.toJson(): JSONObject = JSONObject().apply {
     put("grants", JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
     put("passesUsed", passesUsed)
     put("left", left)
+    put("spent", JSONObject(spent))
+    put("wait", wait)
+    put("warn", warn)
     put("passes", JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
 }
 
@@ -62,21 +65,24 @@ fun JSONObject.toState(): State {
         passesUsed = optInt("passesUsed"),
         left = optInt("left"),
         passes = optJSONObject("passes")?.deadlines().orEmpty(),
+        spent = optJSONObject("spent")?.let { o -> o.toMap(o::getLong) }.orEmpty(),
+        wait = optInt("wait", 5),
+        warn = optInt("warn", 2),
     )
 }
 
 /** Only the limits and modes in force. Today's counts stay on the phone. */
 fun State.toBackup(now: Now): String =
-    State(limits = limitsOn(now.local.toLocalDate()), modes = modesAt(now.local)).toJson().put("backup", "doorkeep").toString(2)
+    State(limits = limitsOn(now.local.toLocalDate()), modes = modesAt(now.local), wait = wait, warn = warn).toJson().put("backup", "doorkeep").toString(2)
 
 /** Throws if [text] is not a usable backup. Apps in [never] are dropped, because blocking them could make the phone unusable. */
 fun readBackup(text: String, never: Set<String>): State {
     val json = JSONObject(text)
     require(json.optString("backup") == "doorkeep") { "not a backup" }
     val s = json.toState()
-    require(s.limits.values.all { it.opens > 0 && it.minutes > 0 } && s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }) { "bad numbers" }
+    require(s.wait in WAIT_GROWS..60 && s.warn in 0..60 && s.limits.values.all { it.opens >= 0 && it.minutes > 0 } && s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }) { "bad numbers" }
     return State(limits = s.limits - never,
-        modes = s.modes.mapValues { (_, m) -> m.copy(apps = m.apps - never) }.filterValues { it.apps.isNotEmpty() })
+        modes = s.modes.mapValues { (_, m) -> m.copy(apps = m.apps - never) }.filterValues { it.apps.isNotEmpty() }, wait = s.wait, warn = s.warn)
 }
 
 fun Mode.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("apps", JSONArray(apps))

@@ -1,5 +1,4 @@
 <resources>
-    <!-- Working name. The final one is chosen before release. -->
     <string name="app_name">Doorkeep</string>
     <string name="usage_title">Let us see which app is open</string>
     <string name="usage_body">That’s how we know when a limited app opens. We can’t see messages, photos or anything you type.</string>
@@ -61,8 +60,8 @@
     <string name="back">Back</string>
     <string name="next">Continue</string>
     <string name="save">Save</string>
-    <string name="welcome_title">Which app do you open without meaning to?</string>
-    <string name="welcome_body">Pick one to start with. You can add more later.</string>
+    <string name="welcome_title">Which apps do you open without meaning to?</string>
+    <string name="welcome_body">Pick a few to start with. You can change them later.</string>
     <string name="welcome_promise">Free and open source. It works offline and needs no account.</string>
     <string name="show_all">Show all apps</string>
     <string name="apps_title">Choose an app</string>
@@ -108,7 +107,10 @@
     <string name="ready_open">Open %1$s</string>
     <string name="ready_home">Go to home</string>
 
-    <string name="home_open">Everything is open</string>
+    <plurals name="home_watching">
+        <item quantity="one">Watching %d app</item>
+        <item quantity="other">Watching %d apps</item>
+    </plurals>
     <string name="home_empty">No limits yet</string>
     <string name="home_empty_body">Add an app and the door will ask before it opens.</string>
     <string name="home_off">Blocking is off</string>
@@ -123,6 +125,7 @@
     <string name="home_add">Add an app</string>
     <string name="home_working">Blocking is working.</string>
     <string name="change_limit">change its limit</string>
+    <string name="row_off">Not being watched right now.</string>
     <string name="row_midnight">Opens at midnight.</string>
     <string name="row_until">Opens at %1$s.</string>
     <plurals name="row_running">
@@ -158,7 +161,7 @@
     <string name="mode_study">Study</string>
     <string name="mode_prayer">Prayer</string>
     <string name="mode_sleep">Sleep</string>
-    <string name="modes_body">A shut door means the mode is on.</string>
+    <string name="modes_body">A lock means the mode is on.</string>
     <string name="mode_add">Add a mode</string>
     <string name="mode_not_set">Not set up yet</string>
     <string name="mode_by_hand">When you start it</string>
@@ -277,7 +280,7 @@
     <string name="need_background">Run in the background</string>
     <string name="need_background_body">Stops your phone from ending it to save battery</string>
     <string name="need_notifications">Notifications</string>
-    <string name="need_notifications_body">Tells you if blocking stops</string>
+    <string name="need_notifications_body">Tells you when time is nearly up, or if blocking stops</string>
     <string name="backup_save">Save a backup</string>
     <string name="backup_save_body">Your modes and limits, as a file</string>
     <string name="backup_restore">Restore a backup</string>
@@ -301,11 +304,86 @@
     <string name="source">Source code</string>
     <string name="source_body">Free and open source, version %s</string>
     <string name="licences">Licences</string>
-    <string name="licences_body">GPL-3.0, and the owl by Microsoft</string>
+    <string name="licences_body">GPL-3.0, and the fonts and libraries used</string>
     <string name="licences_intro">Doorkeep is free software. You may use, study, share and change it under the GNU General Public License, version 3. It comes with no warranty.</string>
     <string name="licence_gpl">Doorkeep, GNU GPL version 3</string>
-    <string name="licence_owl">Owl</string>
     <string name="licence_headings">Familjen Grotesk, the heading font</string>
     <string name="licence_body">Atkinson Hyperlegible Next, the text font</string>
     <string name="licence_android">Android and Kotlin libraries</string>
+
+    <plurals name="open_wait">
+        <item quantity="one">Open in %d second</item>
+        <item quantity="other">Open in %d seconds</item>
+    </plurals>
+    <string name="open_app">Open %1$s</string>
+    <string name="daily_left">You have %1$s left of today’s %2$s.</string>
+    <string name="daily_over_title">That’s all for today</string>
+    <plurals name="daily_over_body">
+        <item quantity="one">You’ve used your %1$d minute. %2$s opens again at midnight.</item>
+        <item quantity="other">You’ve used your %1$d minutes. %2$s opens again at midnight.</item>
+    </plurals>
+    <string name="row_daily">%1$s of %2$s left today.</string>
+    <string name="usage_week">Past week</string>
+    <string name="usage_average">About %1$s a day</string>
+    <string name="usage_daily">Limit: %1$s a day</string>
+
+    <string name="intro_title">Get your time back</string>
+    <string name="intro_body">Doorkeep puts a door in front of the apps that eat your day. An owl asks before it lets you in, so you open them when you mean to.</string>
+    <string name="intro_start">Get started</string>
+    <string name="guess_title">How long are you on your phone each day?</string>
+    <string name="guess_body">Take a guess. Then we’ll look at the real number.</string>
+    <string name="guess_unit">a day</string>
+    <string name="guess_check">Check my guess</string>
+    <string name="reveal_title">It’s %1$s a day</string>
+    <string name="reveal_more">That’s %1$s more than you guessed.</string>
+    <string name="reveal_less">That’s %1$s less than you guessed. Better than you thought.</string>
+    <string name="reveal_right">You guessed right. You know yourself well.</string>
+    <string name="reveal_guess">Your guess</string>
+    <string name="reveal_real">Real time</string>
+    <plurals name="reveal_year">
+        <item quantity="one">Over a year, that’s %d full day and night.</item>
+        <item quantity="other">Over a year, that’s %d full days and nights.</item>
+    </plurals>
+    <string name="reveal_top">Where most of it goes</string>
+    <string name="reveal_source">Your average day over the past week, read from this phone. It never leaves it.</string>
+    <string name="reveal_next">Take some of it back</string>
+    <string name="reveal_none">Nothing to compare yet</string>
+    <string name="reveal_none_body">Your phone hasn’t saved any screen time from the past week. The Usage tab fills in as you go.</string>
+    <string name="first_apps_none">Pick at least one app to continue.</string>
+    <string name="apps_title_first">Choose your apps</string>
+    <string name="a_day">%1$s a day</string>
+    <string name="limit_title_many">How much is enough for each app?</string>
+    <string name="limit_by_opens">By opens</string>
+    <string name="limit_by_day">Daily total</string>
+    <string name="minutes_a_day">minutes a day</string>
+    <string name="limit_saves">Keep to it and you get back about %1$s a week.</string>
+    <string name="notices_title">Want a heads-up before time is up?</string>
+    <string name="notices_body">You’ll get a notice 2 minutes before the door comes back, so you can finish what you’re doing.</string>
+
+    <string name="settings_door">At the door</string>
+    <string name="wait_title">Wait before opening</string>
+    <string name="wait_none">No wait</string>
+    <string name="wait_grows">Longer with each open, 3 to 15 seconds</string>
+    <plurals name="seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="warn_title">Notice before time is up</string>
+    <string name="warn_none">No notice</string>
+    <plurals name="warn_before">
+        <item quantity="one">%d minute before</item>
+        <item quantity="other">%d minutes before</item>
+    </plurals>
+
+    <string name="time_channel">Time left</string>
+    <plurals name="time_left">
+        <item quantity="one">%1$d minute left on %2$s</item>
+        <item quantity="other">%1$d minutes left on %2$s</item>
+    </plurals>
+    <string name="time_left_pass">Then it closes again.</string>
+    <string name="time_left_last">Then it closes until midnight.</string>
+    <plurals name="time_left_opens">
+        <item quantity="one">Then the door asks again. You have %d open left.</item>
+        <item quantity="other">Then the door asks again. You have %d opens left.</item>
+    </plurals>
 </resources>

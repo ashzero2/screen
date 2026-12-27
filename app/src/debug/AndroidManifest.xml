@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <!-- A second launcher icon with the log and testing shortcuts. -->
+        <activity android:name=".PreviewActivity" android:exported="true" />
         <activity android:name=".ControlsActivity" android:exported="true" android:label="Doorkeep controls"
             android:taskAffinity=".controls" android:theme="@android:style/Theme.DeviceDefault.DayNight">
             <intent-filter>

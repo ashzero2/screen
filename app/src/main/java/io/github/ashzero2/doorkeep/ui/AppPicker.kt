@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -30,27 +28,33 @@ import io.github.ashzero2.doorkeep.common
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Setup, step 1: one app to start with. */
+/** Setup: the apps to limit. [average] has the usual daily milliseconds in each app, and is empty when the phone can't tell. */
 @Composable
-fun Welcome(apps: List<AppInfo>?, picked: String?, pick: (String) -> Unit, showAll: () -> Unit, next: (String) -> Unit) {
-    val short = remember(apps) { apps?.let { it.common().ifEmpty { it.take(6) } } }
-    // An app chosen from the full list joins the short one.
-    val shown = short?.let { s -> s + apps.orEmpty().filter { it.pkg == picked && it !in s } }
-    val chosen = picked ?: shown?.firstOrNull()?.pkg
-    Page(bottom = {
-        Soft(stringResource(R.string.welcome_promise), Modifier.fillMaxWidth().padding(bottom = 8.dp))
-        if (chosen != null) MainButton(stringResource(R.string.next)) { next(chosen) }
+fun FirstApps(apps: List<AppInfo>?, average: Map<String, Long>, picked: Set<String>, back: () -> Unit, pick: (String) -> Unit, showAll: () -> Unit, next: () -> Unit) {
+    // The apps the user really spends time in come first, topped up with the usual suspects.
+    val short = remember(apps, average) {
+        apps?.let { all ->
+            val used = all.filter { (average[it.pkg] ?: 0) >= 60_000 }.sortedByDescending { average[it.pkg] }
+            (used.take(6) + all.common() + all.take(6)).distinct().take(maxOf(6, used.size.coerceAtMost(6)))
+        }
+    }
+    // Apps chosen from the full list join the short one.
+    val shown = short?.let { s -> s + apps.orEmpty().filter { it.pkg in picked && it !in s } }
+    Page(back, bottom = {
+        if (picked.isEmpty()) Soft(stringResource(R.string.first_apps_none), Modifier.fillMaxWidth())
+        else MainButton(stringResource(R.string.next), next)
     }) {
-        Title(stringResource(R.string.welcome_title), Modifier.padding(top = 16.dp))
+        Title(stringResource(R.string.welcome_title))
         Soft(stringResource(R.string.welcome_body), Modifier.padding(top = 12.dp, bottom = 16.dp))
-        Column(Modifier.selectableGroup()) {
-            shown?.forEach { app ->
-                Row(Modifier.fillMaxWidth().selectable(app.pkg == chosen, role = Role.RadioButton) { pick(app.pkg) }.heightIn(min = 60.dp),
-                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    RadioButton(app.pkg == chosen, null)
-                    AppIcon(app.pkg)
+        shown?.forEach { app ->
+            Row(Modifier.fillMaxWidth().toggleable(app.pkg in picked, role = Role.Checkbox) { pick(app.pkg) }.heightIn(min = 60.dp),
+                Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                AppIcon(app.pkg)
+                Column(Modifier.weight(1f)) {
                     Text(app.name, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
+                    average[app.pkg]?.takeIf { it >= 60_000 }?.let { Soft(stringResource(R.string.a_day, duration((it / 60_000).toInt())), style = MaterialTheme.typography.bodySmall) }
                 }
+                Checkbox(app.pkg in picked, null)
             }
         }
         if (shown != null) QuietButton(stringResource(R.string.show_all), Modifier.offset(x = (-12).dp), showAll)
@@ -64,14 +68,14 @@ fun Welcome(apps: List<AppInfo>?, picked: String?, pick: (String) -> Unit, showA
 @Composable
 fun AppPicker(
     apps: List<AppInfo>?, limited: Set<String>, back: () -> Unit, pick: (String) -> Unit,
-    picked: Set<String>? = null, pickAll: (Set<String>) -> Unit = {}, done: () -> Unit = {},
+    picked: Set<String>? = null, pickAll: ((Set<String>) -> Unit)? = null, done: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = apps?.filter { it.pkg !in limited && it.name.contains(query.trim(), ignoreCase = true) }
     Page(back, scrolls = false, bottom = {
-        if (picked != null) MainButton(pluralStringResource(R.plurals.apps_done, picked.size, picked.size), done)
+        if (picked != null) MainButton(if (pickAll == null) stringResource(R.string.done) else pluralStringResource(R.plurals.apps_done, picked.size, picked.size), done)
     }) {
-        Title(stringResource(if (picked == null) R.string.apps_title else R.string.apps_title_many), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
+        Title(stringResource(if (picked == null) R.string.apps_title else if (pickAll == null) R.string.apps_title_first else R.string.apps_title_many), style = if (isCompact()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 16.dp), singleLine = true,
             label = { Text(stringResource(R.string.apps_search)) }, shape = RoundedCornerShape(18.dp),
             textStyle = MaterialTheme.typography.bodyLarge,
@@ -82,7 +86,7 @@ fun AppPicker(
                 Soft(if (query.isBlank()) stringResource(R.string.apps_none_left) else stringResource(R.string.apps_none, query.trim()),
                     Modifier.padding(vertical = 16.dp))
             }
-            if (picked != null && apps != null && query.isBlank()) item {
+            if (picked != null && pickAll != null && apps != null && query.isBlank()) item {
                 val all = apps.map { it.pkg }.toSet()
                 val every = picked.containsAll(all)
                 QuietButton(stringResource(if (every) R.string.apps_clear else R.string.apps_all), Modifier.offset(x = (-12).dp)) { pickAll(if (every) emptySet() else all) }
@@ -103,7 +107,7 @@ fun AppPicker(
 }
 
 @Composable
-private fun AppIcon(pkg: String) {
+fun AppIcon(pkg: String) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { 36.dp.roundToPx() }
     val icon by produceState<Bitmap?>(null, pkg) {

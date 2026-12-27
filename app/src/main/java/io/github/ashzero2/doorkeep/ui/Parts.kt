@@ -34,21 +34,22 @@ import io.github.ashzero2.doorkeep.R
 
 /** The doorkeeper in each of its moods. */
 enum class Keeper(@DrawableRes val art: Int) {
-    ASLEEP(R.drawable.keeper_closed), ASKING(R.drawable.keeper_ajar),
-    HAPPY(R.drawable.keeper_open), WATCHING(R.drawable.keeper_watching),
+    ASKING(R.drawable.owl_peek), CLOSED(R.drawable.owl_blocked), HAPPY(R.drawable.owl_happy),
+    WATCHING(R.drawable.owl_stand), CURIOUS(R.drawable.owl_look), SAD(R.drawable.owl_sad),
 }
 
 /** The height in dp the owl may take without pushing the words off the screen. Zero means leave it out. */
 fun keeperHeight(config: Configuration): Int {
     val words = 450 * (1 + (config.fontScale - 1).coerceAtLeast(0f) * 0.6f)
-    return (config.screenHeightDp - words).toInt().coerceAtMost(329).takeIf { it >= 90 } ?: 0
+    return (config.screenHeightDp - words).toInt().coerceAtMost(260).takeIf { it >= 90 } ?: 0
 }
 
 /** Decorative: the text beside it always says the same thing. */
 @Composable
 fun KeeperArt(mood: Keeper, height: Int, modifier: Modifier = Modifier) {
-    if (height > 0) Image(painterResource(mood.art), contentDescription = null,
-        modifier.height(height.dp).aspectRatio(248f / 272f))
+    if (height <= 0) return
+    val art = painterResource(mood.art)
+    Image(art, contentDescription = null, modifier.height(height.dp).aspectRatio(art.intrinsicSize.let { it.width / it.height }))
 }
 
 /** Screen height measured in lines of text, so a small screen and large text count the same. */
@@ -85,7 +86,7 @@ fun Page(back: (() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit 
 @Composable
 fun Modifier.scrollable() = verticalScroll(rememberScrollState())
 
-/** The three main places, at the bottom of each. */
+/** The four main places, at the bottom of each. */
 @Composable
 fun Tabs(at: String, open: (String) -> Unit) = Row(Modifier.fillMaxWidth().background(colorResource(R.color.surface))
     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).selectableGroup()) {
@@ -96,13 +97,16 @@ fun Tabs(at: String, open: (String) -> Unit) = Row(Modifier.fillMaxWidth().backg
         Column(Modifier.weight(1f).selectable(on, role = Role.Tab) { open(to) }.heightIn(min = 60.dp).padding(vertical = 6.dp),
             Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             Icon(painterResource(icon), null, tint = color)
-            Text(stringResource(label), color = color, style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+            // Four labels have to share the width, so they stop growing before one breaks in two.
+            val small = MaterialTheme.typography.bodySmall
+            Text(stringResource(label), color = color, style = small.copy(fontSize = small.fontSize * (1.35f / LocalConfiguration.current.fontScale).coerceAtMost(1f)),
+                maxLines = 1, softWrap = false, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
         }
     }
     tab(R.drawable.ic_home, R.string.home, "home")
     tab(R.drawable.ic_modes, R.string.modes, "modes")
     tab(R.drawable.ic_usage, R.string.usage, "usage")
+    tab(R.drawable.ic_settings, R.string.settings, "settings")
 }
 
 @Composable
@@ -137,16 +141,17 @@ fun QuietButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit
         Text(text, style = MaterialTheme.typography.labelMedium, textDecoration = TextDecoration.Underline, textAlign = TextAlign.Center)
     }
 
-/** A row with a door that shows whether the app is open or closed. Without [onClick] it is only information. */
+/** A row with the app's icon and a door that shows whether the app is open or closed. Without [onClick] it is only information. */
 @Composable
-fun DoorRow(closed: Boolean, name: String, detail: String, @StringRes action: Int, onClick: (() -> Unit)?) =
+fun DoorRow(closed: Boolean, pkg: String, name: String, detail: String, @StringRes action: Int, onClick: (() -> Unit)?) =
     Row(Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClickLabel = stringResource(action), role = Role.Button, onClick = onClick))
         .heightIn(min = 60.dp).padding(vertical = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Icon(painterResource(if (closed) R.drawable.ic_door_closed else R.drawable.ic_door_open), null, tint = Color.Unspecified)
+        AppIcon(pkg)
         Column(Modifier.weight(1f)) {
             Text(name, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
             Soft(detail, style = MaterialTheme.typography.bodySmall)
         }
+        Icon(painterResource(if (closed) R.drawable.ic_door_closed else R.drawable.ic_door_open), null, tint = Color.Unspecified)
     }
 
 @Composable

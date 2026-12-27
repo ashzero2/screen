@@ -18,8 +18,13 @@ data class Deadline(val wall: Long, val elapsed: Long, val boot: Int) {
     }
 }
 
+/** [opens] sessions a day of [minutes] each. With no opens, [minutes] is one total for the day. */
 data class Limit(val opens: Int, val minutes: Int) {
-    fun allowsMoreThan(other: Limit) = opens > other.opens || minutes > other.minutes
+    val daily get() = opens == 0
+    val mostMinutes get() = if (daily) minutes else opens * minutes
+
+    fun allowsMoreThan(other: Limit) = if (daily || other.daily) mostMinutes > other.mostMinutes
+        else opens > other.opens || minutes > other.minutes
 }
 
 /** A looser limit that takes over on [from]. A null [limit] means the app will have no limit. */
@@ -55,6 +60,9 @@ data class Closure(val mode: Int, val name: String, val apps: Set<String>, val u
 const val PASSES_A_DAY = 2
 const val PASS_MINUTES = 5
 
+/** The wait at the door starts at 3 seconds and grows with every open that day. */
+const val WAIT_GROWS = -1
+
 data class State(
     val limits: Map<String, Limit> = emptyMap(),
     val later: Map<String, Later> = emptyMap(),
@@ -70,6 +78,12 @@ data class State(
     val left: Int = 0,
     /** Apps an emergency pass is holding open. */
     val passes: Map<String, Deadline> = emptyMap(),
+    /** Milliseconds spent on [opensDay] in each limited app after going through its door. */
+    val spent: Map<String, Long> = emptyMap(),
+    /** Seconds the door waits before it can be opened, or [WAIT_GROWS]. */
+    val wait: Int = 5,
+    /** Minutes before the end of a session to send a notice. 0 sends none. */
+    val warn: Int = 2,
 ) {
     /** The limits in force today, with every change that has come due. */
     fun limitsOn(today: LocalDate): Map<String, Limit> {
@@ -96,6 +110,19 @@ data class State(
 
     fun opensToday(now: Now) = if (opensDay == now.local.toLocalDate()) opens.values.sum() else 0
 
+    fun spentOn(pkg: String, now: Now) = if (opensDay == now.local.toLocalDate()) spent[pkg] ?: 0 else 0
+
+    /** Milliseconds until the door comes back for an app that is open, or null if it has no session. */
+    fun timeLeft(pkg: String, now: Now): Long? {
+        val pass = passes[pkg]?.remaining(now) ?: 0
+        if (pass > 0) return pass
+        val session = grants[pkg]?.remaining(now)?.takeIf { it > 0 } ?: return null
+        val limit = limitsOn(now.local.toLocalDate())[pkg] ?: return null
+        return if (limit.daily) (limit.minutes * 60_000L - spentOn(pkg, now)).coerceAtLeast(0) else session
+    }
+
+    fun waitFor(pkg: String, now: Now) = if (wait == WAIT_GROWS) (3 + 3 * opensUsed(pkg, now)).coerceAtMost(15) else wait
+
     fun opensUsed(pkg: String, now: Now) = if (opensDay == now.local.toLocalDate()) opens[pkg] ?: 0 else 0
 }
 
@@ -113,10 +140,11 @@ fun decide(pkg: String, state: State, now: Now): Decision {
     if ((state.passes[pkg]?.remaining(now) ?: 0) > 0) return Decision.Allow
     val closed = state.closures(now).filter { pkg in it.apps }.maxByOrNull { it.until }
     val limit = state.limitsOn(today)[pkg]
-    val running = (state.grants[pkg]?.remaining(now) ?: 0) > 0
+    val over = limit != null && limit.daily && state.spentOn(pkg, now) >= limit.minutes * 60_000L
+    val running = !over && (state.grants[pkg]?.remaining(now) ?: 0) > 0
     val used = state.opensUsed(pkg, now)
     // Name whichever keeps the app closed longest, so the door never promises a time that isn't true.
-    val spent = limit != null && !running && used >= limit.opens
+    val spent = limit != null && !running && (over || !limit.daily && used >= limit.opens)
     if (spent && (closed == null || closed.until < today.plusDays(1).atStartOfDay())) return Decision.Block(null)
     if (closed != null) return Decision.Block(closed)
     return if (limit == null || running) Decision.Allow else Decision.Pause(used, limit)
@@ -129,9 +157,20 @@ fun openApp(pkg: String, state: State, now: Now): State {
     val fresh = state.countsFor(today)
     return fresh.copy(
         opens = fresh.opens + (pkg to pause.used + 1),
-        grants = state.grants + (pkg to Deadline.after(now, pause.limit.minutes * 60_000L)),
+        grants = state.grants + (pkg to Deadline.after(now, if (pause.limit.daily) DAILY_SESSION else pause.limit.minutes * 60_000L)),
     )
 }
+
+/** A session on a daily total ends when the total runs out or the user leaves, so this only has to be long enough. */
+private const val DAILY_SESSION = 24 * 3_600_000L
+
+/** Adds time spent in apps the user was let into. */
+fun addSpent(times: Map<String, Long>, state: State, now: Now): State = state.countsFor(now.local.toLocalDate()).let { s ->
+    s.copy(spent = s.spent + times.mapValues { (pkg, ms) -> (s.spent[pkg] ?: 0) + ms })
+}
+
+/** The user left [pkg], so the door asks again next time. */
+fun endSession(pkg: String, state: State): State = state.copy(grants = state.grants - pkg)
 
 /**
  * True when changing [pkg]'s limit to [to] has to wait until tomorrow. A stricter limit starts at once.
@@ -154,9 +193,13 @@ fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
     }
 }
 
+/** What a week looks like if [average] daily milliseconds in each app were cut to its limit. Never negative. */
+fun savedAWeek(average: Map<String, Long>, limit: Limit): Long =
+    7 * average.values.sumOf { (it - limit.mostMinutes * 60_000L).coerceAtLeast(0) }
+
 /** Clears yesterday's counts. */
 private fun State.countsFor(today: LocalDate) =
-    if (opensDay == today) this else copy(opensDay = today, opens = emptyMap(), passesUsed = 0, left = 0)
+    if (opensDay == today) this else copy(opensDay = today, opens = emptyMap(), passesUsed = 0, left = 0, spent = emptyMap())
 
 /** Counts one time the user saw the door and went elsewhere. */
 fun leaveApp(state: State, now: Now): State = state.countsFor(now.local.toLocalDate()).let { it.copy(left = it.left + 1) }
@@ -204,5 +247,5 @@ fun restore(backup: State, state: State, now: Now): State {
     val pkgs = state.limitsOn(now.local.toLocalDate()).keys + backup.limits.keys
     val ids = state.modesAt(now.local).keys + backup.modes.keys
     val limited = pkgs.fold(state) { s, pkg -> changeLimit(pkg, backup.limits[pkg], s, now) }
-    return ids.fold(limited) { s, id -> changeMode(id, backup.modes[id], s, now) }
+    return ids.fold(limited) { s, id -> changeMode(id, backup.modes[id], s, now) }.copy(wait = backup.wait, warn = backup.warn)
 }

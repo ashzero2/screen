@@ -1,11 +1,12 @@
 Doorkeep is a free screen-time blocker. It puts a door in front of the apps you open without meaning to, and an owl asks before it lets you in.
 
 <b>What it does</b>
-* Daily limits: choose how many times a day an app opens, and for how long each time.
+* Daily limits: choose how many times a day an app opens and for how long, or set one total for the day.
+* A notice before time is up, so you can finish what you are doing.
 * Modes: close a set of apps on a schedule, for work, study, prayer or sleep.
 * Block now: close apps for a while, with no way to cut it short.
 * Emergency passes: two a day, five minutes each.
-* Usage: see your time in each app today, and how often you turned back.
+* Usage: see your past week and your time in each app today, and how often you turned back.
 * Backup: save your limits and modes as a file.
 
 A stricter limit starts at once. If you have already opened the app today, a looser one waits until tomorrow, so a weak moment can't undo your plan.

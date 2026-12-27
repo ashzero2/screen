@@ -1,0 +1,5 @@
+* A proper introduction: guess your screen time, then see the real number
+* Set several apps at once, by opens or as a daily total
+* A notice 2 minutes before time is up, and a short wait at the door. Both can be changed in Settings
+* Your past week in Usage, and Settings as its own tab
+* A new hand-drawn owl, with its own pose for each mode

@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ashzero2.doorkeep.R
@@ -82,7 +83,7 @@ fun ModesScreen(state: State, now: Now, edit: (Int) -> Unit, nav: @Composable ()
                 row.forEach { mode ->
                     val until = on[mode.id]
                     Column(Modifier.weight(1f).clickable(role = Role.Button) { edit(mode.id) }.padding(vertical = 12.dp)) {
-                        Image(painterResource(if (until != null) R.drawable.ic_door_closed else R.drawable.ic_door_open), null, Modifier.size(56.dp, 73.dp))
+                        ModeArt(mode.id, until != null, 108.dp)
                         Text(mode.name, Modifier.padding(top = 10.dp, bottom = 4.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
                         Soft(when {
                             until != null -> stringResource(R.string.mode_on_until, clock(LocalContext.current, until))
@@ -101,6 +102,20 @@ fun ModesScreen(state: State, now: Now, edit: (Int) -> Unit, nav: @Composable ()
             }
         }
     }
+}
+
+/** The owl doing what the mode is for, with a lock while the mode is on. The text beside it says so too. */
+@Composable
+private fun ModeArt(id: Int, on: Boolean, height: Dp) = Box(Modifier.height(height)) {
+    val owl = painterResource(when (id) {
+        1 -> R.drawable.owl_work
+        2 -> R.drawable.owl_look
+        3 -> R.drawable.owl_calm
+        4 -> R.drawable.owl_sleep
+        else -> R.drawable.owl_stand
+    })
+    Image(owl, null, Modifier.fillMaxHeight().aspectRatio(owl.intrinsicSize.let { it.width / it.height }))
+    if (on) Image(painterResource(R.drawable.owl_lock), null, Modifier.align(Alignment.BottomEnd).height(height * 0.42f))
 }
 
 /**
@@ -126,6 +141,7 @@ fun ModeScreen(
         if (saved != null) QuietButton(if (removalWaits == null) stringResource(R.string.mode_remove)
             else stringResource(R.string.mode_remove_at, clock(LocalContext.current, removalWaits)), onClick = remove)
     }) {
+        if (!isCompact()) ModeArt(draft.id, state.closures(now).any { it.mode == draft.id }, 150.dp)
         if (draft.id < FIRST_OWN_MODE) Title(draft.name)
         else {
             Title(stringResource(if (saved == null) R.string.mode_new else R.string.mode_edit))

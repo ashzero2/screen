@@ -65,6 +65,40 @@ fun usageToday(context: Context): Map<String, Long>? {
     return readEvents(context, midnight - LOOKBACK, now)?.let { usageTotals(it, midnight, now, launchers(context)) }
 }
 
+/** One day's milliseconds in each app the user can open. */
+data class DayUse(val date: LocalDate, val apps: Map<String, Long>) {
+    val total get() = apps.values.sum()
+}
+
+/** The last [days] full days and today, oldest first. Null means Android could not answer. Slow: not for the main thread. */
+fun usageByDay(context: Context, days: Int = 7): List<DayUse>? {
+    val zone = ZoneId.systemDefault()
+    fun start(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+    val today = LocalDate.now()
+    val now = System.currentTimeMillis()
+    val homes = launchers(context)
+    val hidden = homes + context.packageName
+    val events = readEvents(context, start(today.minusDays(days.toLong())) - LOOKBACK, now) ?: return null
+    val openable = HashMap<String, Boolean>()
+    return (days downTo 0).map { ago ->
+        val day = today.minusDays(ago.toLong())
+        val from = start(day)
+        val to = minOf(start(day.plusDays(1)), now)
+        DayUse(day, usageTotals(events.filter { it.time in from - LOOKBACK..to }, from, to, homes).filterKeys { pkg ->
+            pkg !in hidden && openable.getOrPut(pkg) { context.packageManager.getLaunchIntentForPackage(pkg) != null }
+        })
+    }
+}
+
+/** An ordinary day, worked out from the full days Android still remembers. Empty when there are none. */
+fun averageDay(days: List<DayUse>): Map<String, Long> {
+    val full = days.dropLast(1).filter { it.total > 0 }
+    // Android forgets old days part by part, so the oldest one it kept may be incomplete.
+    val whole = if (full.size > 1 && full.first() != days.first()) full.drop(1) else full
+    return if (whole.isEmpty()) emptyMap()
+        else whole.flatMap { it.apps.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() / whole.size }
+}
+
 data class AppTime(val pkg: String, val name: String, val millis: Long)
 
 /** Time in each app the user can open, longest first. Null means Android could not answer. Slow: not for the main thread. */

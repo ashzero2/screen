@@ -43,7 +43,6 @@ private data class Snapshot(val state: State, val now: Now, val usage: Boolean, 
 private val modeSaver = Saver<Mode?, String>({ it?.toJson()?.toString().orEmpty() }, { if (it.isEmpty()) null else JSONObject(it).toMode() })
 
 private val LICENCES = listOf(
-    R.string.licence_owl to "LICENSE-owl.txt",
     R.string.licence_headings to "LICENSE-familjen-grotesk.txt",
     R.string.licence_body to "LICENSE-atkinson-hyperlegible-next.txt",
     R.string.licence_android to "LICENSE-apache-2.0.txt",
@@ -66,8 +65,8 @@ class MainActivity : ComponentActivity() {
         return when {
             stopped > 0 -> Note.Stopped(prefs.getLong("stoppedAt", 0), stopped, background)
             !background && !prefs.getBoolean("skipBackground", false) -> Note.Background
-            Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("skipNotifications", false) &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> Note.Notifications
+            !prefs.getBoolean("skipNotifications", false) &&
+                !canNotify() -> Note.Notifications
             else -> null
         }
     }
@@ -83,10 +82,14 @@ class MainActivity : ComponentActivity() {
         snapshot.value = read()
     }
 
-    @SuppressLint("InlinedApi") // the notifications note only exists on Android 13 and later
+    private fun canNotify() = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("InlinedApi") // only asked for on Android 13 and later
+    private fun askForNotifications() = askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+
     private fun act(note: Note) {
         val intent = when {
-            note == Note.Notifications -> return askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            note == Note.Notifications -> return askForNotifications()
             note is Note.Stopped && note.background -> Intent(Intent.ACTION_VIEW, Uri.parse("https://dontkillmyapp.com"))
             else -> askToRunInBackground(this)
         }
@@ -120,8 +123,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The open screens, newest last: "welcome", "apps", "limit:<package>", "access", "ready:<package>",
-     * "home", "modes", "mode", "modeApps", "usage", "settings", "licences", "closeFor:<mode id, or 0 for Block now>". */
+     * The open screens, newest last: "intro", "guess", "look", "reveal", "first", "firstApps", "firstLimit", "access", "notices", "ready:<package>",
+     * "apps", "limit:<package>", "home", "modes", "mode", "modeApps", "usage", "settings", "licences", "closeFor:<mode id, or 0 for Block now>". */
     @Composable
     private fun Screens(s: Snapshot) {
         val context = LocalContext.current
@@ -129,8 +132,13 @@ class MainActivity : ComponentActivity() {
         val today = s.now.local.toLocalDate()
         val limits = s.state.limitsOn(today)
         var setUp by rememberSaveable { mutableStateOf(prefs.getBoolean("setUp", false)) }
-        var stack by rememberSaveable { mutableStateOf(listOf(if (setUp) "home" else if (limits.isEmpty()) "welcome" else "access")) }
-        var picked by rememberSaveable { mutableStateOf<String?>(null) }
+        var stack by rememberSaveable { mutableStateOf(listOf(if (setUp) "home" else if (limits.isEmpty()) "intro" else "access")) }
+        var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
+        var guess by rememberSaveable { mutableIntStateOf(6) } // half hours
+        val week by produceState<List<DayUse>?>(null, s.usage, today) {
+            value = if (s.usage) withContext(Dispatchers.IO) { usageByDay(context).orEmpty() } else null
+        }
+        val average = remember(week) { week?.let(::averageDay) }
         val apps by produceState<List<AppInfo>?>(null) { value = withContext(Dispatchers.IO) { limitableApps(context) } }
         val closed = s.state.closures(s.now).flatMap { it.apps }.toSet()
         val names = remember(limits.keys, closed) { (limits.keys + closed).filter(::isInstalled).associateWith { appLabel(context, it) } }
@@ -144,27 +152,45 @@ class MainActivity : ComponentActivity() {
             if (!setUp) { setUp = true; prefs.edit().putBoolean("setUp", true).apply() }
             stack = listOf("home")
         }
-        fun tab(to: String) { stack = if (to == "home") listOf("home") else listOf("home", to) }
+        fun tab(to: String) { message = null; stack = if (to == "home") listOf("home") else listOf("home", to) }
         BackHandler(stack.size > 1) { back() }
 
         val at = stack.last()
         val pkg = at.substringAfter(':', "")
         when (at.substringBefore(':')) {
-            "welcome" -> Welcome(apps, picked, { picked = it }, { go("apps") }, { go("limit:$it") })
-            "apps" -> AppPicker(apps, limits.keys, ::back, { if (setUp) go("limit:$it") else { picked = it; back() } })
-            "limit" -> LimitScreen(appLabel(context, pkg), limits[pkg], { mustWait(pkg, it, s.state, s.now) }, ::back,
+            "intro" -> Intro { go("guess") }
+            "guess" -> Guess(guess, { guess = it }, ::back) { go("look") }
+            // Gives way to the answer as soon as the phone can tell, so Back returns to the guess.
+            "look" -> if (s.usage) LaunchedEffect(Unit) { stack = stack.dropLast(1) + "reveal" }
+                else Access(true, { openPermission(true) }, ::openAppInfo) { stack = stack.dropLast(1) + "first" }
+            "reveal" -> Reveal(guess * 30, average, ::back) { go("first") }
+            "first" -> FirstApps(apps, average.orEmpty(), picked.toSet(), ::back, { picked = if (it in picked) picked - it else picked + it },
+                { go("firstApps") }, { go("firstLimit") })
+            "firstApps" -> AppPicker(apps, emptySet(), ::back, { picked = if (it in picked) picked - it else picked + it }, picked.toSet(), done = ::back)
+            "firstLimit" -> LimitScreen(picked.singleOrNull()?.let { appLabel(context, it) }, null, average.orEmpty().filterKeys { it in picked }, { false }, ::back,
+                save = { limit ->
+                    change { state -> picked.fold(state) { a, p -> changeLimit(p, limit, a, now(context)) } }
+                    go("access")
+                }, remove = {})
+            "apps" -> AppPicker(apps, limits.keys, ::back, { go("limit:$it") })
+            "limit" -> LimitScreen(appLabel(context, pkg), limits[pkg], average.orEmpty().filterKeys { it == pkg }, { mustWait(pkg, it, s.state, s.now) }, ::back,
                 save = { limit ->
                     change { changeLimit(pkg, limit, it, now(context)) }
-                    if (setUp) home() else go("access")
+                    home()
                 },
                 remove = { change { changeLimit(pkg, null, it, now(context)) }; home() })
             "access" -> if (s.blocking) LaunchedEffect(Unit) {
                 val first = limits.keys.firstOrNull()
-                if (setUp || first == null) home() else stack = listOf("ready:$first")
+                if (setUp || first == null) home() else stack = listOf(if (canNotify()) "ready:$first" else "notices")
             } else Access(!s.usage, { openPermission(!s.usage) }, ::openAppInfo, ::home)
+            "notices" -> {
+                val then = { stack = listOf("ready:${limits.keys.first()}") }
+                if (canNotify()) LaunchedEffect(Unit) { then() }
+                else AskNotices(::askForNotifications) { closeNote(Note.Notifications); then() }
+            }
             "ready" -> Ready(appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
             "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") },
-                { go("closeFor:0") }, s.note, ::act, ::closeNote, { go("settings") }) { Tabs("home", ::tab) }
+                { go("closeFor:0") }, s.note, ::act, ::closeNote) { Tabs("home", ::tab) }
             "modes" -> ModesScreen(s.state, s.now, { id ->
                 draft = saved[id] ?: suggested.find { it.id == id }
                     ?: suggested[1].copy(id = maxOf(FIRST_OWN_MODE, (saved.keys.maxOrNull() ?: 0) + 1), name = "")
@@ -175,14 +201,14 @@ class MainActivity : ComponentActivity() {
                 val times by produceState<List<AppTime>?>(null, s.usage, s.now.local.minute) {
                     value = withContext(Dispatchers.IO) { appTimesToday(context).orEmpty() }
                 }
-                UsageScreen(s.state, s.now, times, s.usage, { openPermission(true) }) { Tabs("usage", ::tab) }
+                UsageScreen(s.state, s.now, times, week, s.usage, { openPermission(true) }) { Tabs("usage", ::tab) }
             }
             "settings" -> {
-                SettingsScreen(needs(s), message, version, ::back,
+                SettingsScreen(needs(s), s.state.wait, s.state.warn, { v -> change { it.copy(wait = v) } }, { v -> change { it.copy(warn = v) } }, message, version,
                     save = { message = null; saveBackup.launch("doorkeep-backup-$today.json") },
                     restore = { message = null; openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                     source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ashzero2/screen"))) },
-                    licences = { go("licences") })
+                    licences = { go("licences") }) { Tabs("settings", ::tab) }
                 backup?.let { b ->
                     RestoreDialog(b, { backup = null }) {
                         change { restore(b, it, now(context)) }

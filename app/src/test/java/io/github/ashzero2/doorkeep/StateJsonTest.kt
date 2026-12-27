@@ -30,6 +30,9 @@ class StateJsonTest {
             grants = mapOf("a" to Deadline(1, 2, 3)),
             passesUsed = 1,
             left = 6,
+            spent = mapOf("a" to 90_000L),
+            wait = WAIT_GROWS,
+            warn = 5,
             passes = mapOf("b" to Deadline(4, 5, 6)),
         )
         assertEquals(full, roundTrip(full))
@@ -37,7 +40,7 @@ class StateJsonTest {
 
     @Test fun filesFromOlderVersionsStillLoad() {
         val old = State(limits = mapOf("a" to Limit(1, 2))).toJson()
-            .apply { listOf("later", "modes", "laterModes", "timed", "passesUsed", "passes", "left").forEach(::remove) }
+            .apply { listOf("later", "modes", "laterModes", "timed", "passesUsed", "passes", "left", "spent", "wait", "warn").forEach(::remove) }
         assertEquals(mapOf("a" to Limit(1, 2)), old.toState().limits)
     }
 
@@ -61,7 +64,7 @@ class StateJsonTest {
     }
 
     @Test fun wrongFilesAreRefused() {
-        val bad = State(limits = mapOf("a" to Limit(0, 5))).toBackup(now)
+        val bad = State(limits = mapOf("a" to Limit(-1, 5))).toBackup(now)
         for (text in listOf("", "hello", "{}", "[]", State().toJson().toString(), bad))
             assertThrows(text, Exception::class.java) { readBackup(text, emptySet()) }
     }

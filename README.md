@@ -15,7 +15,7 @@ emulator so far.
 - [x] 4. Modes with schedules, Block now and emergency passes
 - [ ] 5. Reliability (works on the emulator, still to be tested on real phones)
 - [x] 6. Usage, settings, backup, dark mode and large text
-- [ ] 7. Release (0.1.0 is ready, not published until it has run on a real phone)
+- [ ] 7. Release (0.2.0 is being tried on a real phone before anything is published)
 
 ## How it works
 
@@ -29,6 +29,8 @@ emulator so far.
   them by hand, so an old, looser backup can't open an app that is closed now.
 - If the phone shuts the blocker down, `WatchdogJob` starts it again within about 15 minutes. If Android
   refuses, it sends a notification instead. Home says when blocking was off, and for how long.
+- A limit is either a number of opens of a few minutes each, or one total for the day. A daily total counts
+  only the time the app is on screen, and the door asks again after a minute away.
 - A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow.
 - A mode closes a set of apps on a schedule or when you start it. Loosening a mode while it is on waits
   until it ends. Block now and started modes can't be cut short.
@@ -81,7 +83,7 @@ Official builds are signed with this certificate (SHA-256):
 - "Force stop" in Android's settings also stops the watchdog. Opening the app starts everything again.
 - Split screen works. Picture-in-picture and floating windows are not tested.
 - A session that runs past midnight counts towards the day it started.
-- Sessions count real time from the moment you tap Open, including time spent in other apps.
+- Sessions of a set length count real time from the moment you tap Open, including time spent in other apps.
 - Daily limits follow the phone's date, so changing the date resets them and the
   emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not.
 
@@ -91,8 +93,8 @@ Doorkeep is free software under the [GNU General Public License, version 3](LICE
 
 ## Credits
 
-- Owl adapted from [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft, MIT licence
+- The owl and app icon are drawn by [ashzero2](https://github.com/ashzero2) for this project
 - [Familjen Grotesk](https://github.com/Familjen-Sthlm/Familjen-Grotesk) and
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), SIL Open Font Licence
 
-Their licences are in `art/`, and the app shows them under Settings.
+The font and library licences are in `art/`, and the app shows them under Settings.

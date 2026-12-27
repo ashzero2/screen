@@ -134,11 +134,66 @@ class BlockerService : Service() {
         val visible = tracker.visible - packageName
         val (blocked, open) = visible.keys.partition { decide(it, state, now) != Decision.Allow }
         countLeaving(state, now)
+        countTime(open.filter { state.grants[it] != null }, state, now)
+        warn(open, state, now)
         val target = blocked.maxByOrNull { visible.getValue(it) }
         // Keep the last attempt: the covered app often pauses before the block screen reports it was drawn.
         if (target != null) cover(target, visible.getValue(target), now)
         else if (!blockScreenOnItsWay(now)) main.post { hideOverlay() }
         allowed = open.toSet()
+    }
+
+    private val unsaved = HashMap<String, Long>()
+    private val lastSeen = HashMap<String, Long>()
+    private var lastTick = 0L
+
+    /** Adds up time in the open apps, and ends a session on a daily total once the user has been away for a minute. */
+    private fun countTime(open: List<String>, state: State, now: Now) {
+        val passed = (now.elapsed - lastTick).coerceIn(0, 4 * POLL_MS)
+        lastTick = now.elapsed
+        val limits = state.limitsOn(now.local.toLocalDate())
+        val gone = state.grants.keys.filter { limits[it]?.daily == true && now.elapsed - lastSeen.getOrPut(it) { now.elapsed } > AWAY_MS }
+        for (pkg in open) {
+            lastSeen[pkg] = now.elapsed
+            if ((state.passes[pkg]?.remaining(now) ?: 0) == 0L) unsaved.merge(pkg, passed, Long::plus)
+        }
+        // Writing the file four times a second would be wasteful, but the last moments must be exact.
+        val due = unsaved.any { (pkg, ms) ->
+            val limit = limits[pkg]
+            ms >= SAVE_MS || pkg !in open || (limit?.daily == true && state.spentOn(pkg, now) + ms >= limit.minutes * 60_000L)
+        }
+        if (!due && gone.isEmpty()) return
+        val times = unsaved.toMap()
+        unsaved.clear()
+        gone.forEach(lastSeen::remove)
+        Store.update(this) { s -> gone.fold(addSpent(times, s, now)) { a, pkg -> endSession(pkg, a) } }
+    }
+
+    /** Open apps whose session still has longer to go than the notice needs. */
+    private val beforeNotice = HashSet<String>()
+
+    private fun warn(open: List<String>, state: State, now: Now) {
+        for (pkg in open) {
+            val left = state.timeLeft(pkg, now) ?: continue
+            if (left > state.warn * 60_000L) beforeNotice.add(pkg)
+            else if (beforeNotice.remove(pkg) && left > 0 && state.warn > 0) notifyTimeLeft(pkg, left, state, now)
+        }
+    }
+
+    private fun notifyTimeLeft(pkg: String, left: Long, state: State, now: Now) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("time", getString(R.string.time_channel), NotificationManager.IMPORTANCE_HIGH))
+        val limit = state.limitsOn(now.local.toLocalDate())[pkg]
+        val opens = limit?.let { it.opens - state.opensUsed(pkg, now) } ?: 0
+        val body = when {
+            (state.passes[pkg]?.remaining(now) ?: 0) > 0 -> getString(R.string.time_left_pass)
+            limit?.daily == true || opens <= 0 -> getString(R.string.time_left_last)
+            else -> resources.getQuantityString(R.plurals.time_left_opens, opens, opens)
+        }
+        manager.notify(3, Notification.Builder(this, "time").setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(resources.getQuantityString(R.plurals.time_left, state.warn, state.warn, appLabel(this, pkg)))
+            .setContentText(body).setCategory(Notification.CATEGORY_REMINDER).setTimeoutAfter(left).build())
+        EventLog.add(this, "NOTICE $pkg ${left / 1000}s left")
     }
 
     /**
@@ -287,6 +342,8 @@ class BlockerService : Service() {
         private const val RETRY_MS = 800L
         private const val SAME_OPENING_MS = 3_000L
         private const val HEALTH_MS = 15_000L
+        private const val AWAY_MS = 60_000L
+        private const val SAVE_MS = 15_000L
 
         @Volatile var running: BlockerService? = null
         fun start(context: Context) = context.startForegroundService(Intent(context, BlockerService::class.java))
