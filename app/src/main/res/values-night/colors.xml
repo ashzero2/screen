@@ -4,4 +4,5 @@
     <color name="soft">#AFC6C2</color>
     <color name="surface">#1C444C</color>
     <bool name="light">false</bool>
+    <color name="field">#1C444C</color>
 </resources>

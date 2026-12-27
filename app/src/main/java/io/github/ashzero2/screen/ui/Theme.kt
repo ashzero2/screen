@@ -33,6 +33,7 @@ private fun body(size: Int, weight: Int = 400) = TextStyle(fontFamily = Body, fo
     fontSize = size.sp, lineHeight = 1.45.em)
 
 private val type = Typography(
+    displayLarge = heading(72),
     headlineLarge = heading(42), headlineMedium = heading(38), headlineSmall = heading(24),
     bodyLarge = body(19), bodyMedium = body(17), bodySmall = body(16),
     titleMedium = body(19, 600), titleSmall = body(16, 600), labelLarge = body(19, 600), labelMedium = body(17, 600),
@@ -49,6 +50,7 @@ fun ScreenTheme(content: @Composable () -> Unit) {
             background = ground, onBackground = ink,
             surface = ground, onSurface = ink, onSurfaceVariant = colorResource(R.color.soft),
             surfaceContainer = colorResource(R.color.surface), outline = ink,
+            outlineVariant = ink,
         ),
         typography = type, content = content,
     )

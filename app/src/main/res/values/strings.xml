@@ -3,18 +3,8 @@
     <string name="app_name">Screen</string>
     <string name="usage_title">Let us see which app is open</string>
     <string name="usage_body">That’s how we know when a limited app opens. We can’t see messages, photos or anything you type.</string>
-    <string name="usage_place">Usage access</string>
-    <string name="overlay_title">Let us cover it</string>
+    <string name="overlay_title">Let us show the door</string>
     <string name="overlay_body">This is how the door appears in front of an app when you open it.</string>
-    <string name="overlay_place">Display over other apps</string>
-    <string name="find_row">Find %1$s in %2$s.</string>
-    <string name="open_settings">Open settings</string>
-    <string name="ready_title">Blocking is on</string>
-    <string name="ready_none">No apps have a limit yet.</string>
-    <plurals name="ready_some">
-        <item quantity="one">%d app has a limit.</item>
-        <item quantity="other">%d apps have a limit.</item>
-    </plurals>
 
     <string name="leave">Leave it</string>
     <string name="pause_title">Open %1$s?</string>
@@ -55,4 +45,82 @@
         <item quantity="one">Block now is on for %d more minute.</item>
         <item quantity="other">Block now is on for %d more minutes.</item>
     </plurals>
+
+    <string name="back">Back</string>
+    <string name="next">Continue</string>
+    <string name="save">Save</string>
+    <string name="welcome_title">Which app do you open without meaning to?</string>
+    <string name="welcome_body">Pick one to start with. You can add more later.</string>
+    <string name="welcome_promise">Free and open source. It works offline and needs no account.</string>
+    <string name="show_all">Show all apps</string>
+    <string name="apps_title">Choose an app</string>
+    <string name="apps_search">Search your apps</string>
+    <string name="apps_none">No app matches “%1$s”. Check the spelling.</string>
+    <string name="apps_none_left">Every app here already has a limit.</string>
+    <string name="apps_always_open">Phone, Messages and Settings always stay open.</string>
+
+    <string name="limit_title">How much %1$s is enough?</string>
+    <string name="limit_body">We’ve suggested a start. You can change it any time.</string>
+    <plurals name="opens_a_day">
+        <item quantity="one">open a day</item>
+        <item quantity="other">opens a day</item>
+    </plurals>
+    <plurals name="minutes_each">
+        <item quantity="one">minute each time</item>
+        <item quantity="other">minutes each time</item>
+    </plurals>
+    <string name="fewer_opens">Fewer opens</string>
+    <string name="more_opens">More opens</string>
+    <string name="fewer_minutes">Fewer minutes</string>
+    <string name="more_minutes">More minutes</string>
+    <string name="time_min">%1$d min</string>
+    <string name="time_h">%1$d h</string>
+    <string name="time_h_min">%1$d h %2$d min</string>
+    <string name="limit_total">That’s at most %1$s a day.</string>
+    <string name="limit_use">Use this limit</string>
+    <string name="limit_waits">You’ve opened %1$s today, so a looser limit starts tomorrow.</string>
+    <string name="limit_remove">Remove limit</string>
+    <string name="limit_remove_later">Remove limit from tomorrow</string>
+
+    <string name="access_first">First of two switches</string>
+    <string name="access_second">Second of two switches</string>
+    <string name="find_row">Find %1$s, then turn it on:</string>
+    <string name="open_settings">Open settings</string>
+    <string name="not_now">Not now</string>
+    <string name="stuck">The switch won’t turn on</string>
+    <string name="stuck_steps">Android sometimes locks this switch. Try to turn it on once, then open App info, tap the menu at the top right and choose “Allow restricted settings”.</string>
+    <string name="stuck_open">Open App info</string>
+
+    <string name="ready_title">You’re set. Now try it.</string>
+    <string name="ready_body">Open %1$s and the door will be there first.</string>
+    <string name="ready_open">Open %1$s</string>
+    <string name="ready_home">Go to home</string>
+
+    <string name="home_open">Everything is open</string>
+    <string name="home_empty">No limits yet</string>
+    <string name="home_empty_body">Add an app and the door will ask before it opens.</string>
+    <string name="home_off">Blocking is off</string>
+    <string name="home_off_body">Android needs a switch turned on first. Your limits are saved.</string>
+    <string name="home_fix">Turn it on</string>
+    <plurals name="home_closed">
+        <item quantity="one">%d app is closed</item>
+        <item quantity="other">%d apps are closed</item>
+    </plurals>
+    <string name="home_closed_now">Closed for now</string>
+    <string name="home_limited">Open, with limits</string>
+    <string name="home_add">Add an app</string>
+    <string name="home_working">Blocking is working.</string>
+    <string name="change_limit">change its limit</string>
+    <string name="row_midnight">Opens at midnight.</string>
+    <string name="row_closed">Closed for now.</string>
+    <plurals name="row_running">
+        <item quantity="one">Open now, %d minute left.</item>
+        <item quantity="other">Open now, %d minutes left.</item>
+    </plurals>
+    <plurals name="row_left">
+        <item quantity="one">%1$d of %2$d open left, %3$d min each.</item>
+        <item quantity="other">%1$d of %2$d opens left, %3$d min each.</item>
+    </plurals>
+    <string name="row_changes">New limit tomorrow.</string>
+    <string name="row_ends">Limit ends tomorrow.</string>
 </resources>

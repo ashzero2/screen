@@ -62,6 +62,45 @@ class RulesTest {
         assertEquals(Decision.Allow, decide("b", openApp("b", s, start), start.plus(599_999)))
     }
 
+    private val tomorrow = start.plus(24 * 3_600_000L)
+    private fun State.limit(now: Now) = limitsOn(now.local.toLocalDate())["a"]
+
+    @Test fun stricterLimitStartsNow() {
+        val s = changeLimit("a", Limit(1, 5), openApp("a", state, start), start)
+        assertEquals(Limit(1, 5), s.limit(start))
+        assertEquals(emptyMap<String, Later>(), s.later)
+    }
+
+    @Test fun looserLimitWaitsOnceTheAppWasOpened() {
+        val s = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
+        assertEquals(Limit(2, 5), s.limit(start))
+        assertEquals(Limit(9, 5), s.limit(tomorrow))
+        assertEquals(Decision.Pause(0, Limit(9, 5)), decide("a", s, tomorrow))
+    }
+
+    @Test fun fewerOpensButLongerSessionsCountsAsLooser() =
+        assertTrue(mustWait("a", Limit(1, 60), openApp("a", state, start), start))
+
+    @Test fun looserLimitStartsNowIfTheAppIsUnopenedToday() =
+        assertEquals(Limit(9, 5), changeLimit("a", Limit(9, 5), state, start).limit(start))
+
+    @Test fun removingALimitWaitsToo() {
+        val s = changeLimit("a", null, openApp("a", state, start), start)
+        assertEquals(Limit(2, 5), s.limit(start))
+        assertEquals(Decision.Allow, decide("a", s, tomorrow))
+    }
+
+    @Test fun savingTheCurrentLimitCancelsAWaitingChange() {
+        val waiting = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
+        assertEquals(Limit(2, 5), changeLimit("a", Limit(2, 5), waiting, start).limit(tomorrow))
+    }
+
+    @Test fun changingOneAppKeepsAnotherAppsDueChange() {
+        val waiting = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
+        val s = changeLimit("b", Limit(1, 1), waiting, tomorrow)
+        assertEquals(mapOf("a" to Limit(9, 5), "b" to Limit(1, 1)), s.limitsOn(tomorrow.local.toLocalDate()))
+    }
+
     @Test fun blockNowOverridesRunningSession() {
         val s = openApp("a", state, start).copy(blockNow = Deadline.after(start, 60_000))
         assertEquals(Decision.Block(Reason.BLOCK_NOW), decide("a", s, start))

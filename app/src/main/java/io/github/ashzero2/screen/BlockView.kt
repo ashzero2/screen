@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ashzero2.screen.core.*
+import io.github.ashzero2.screen.ui.keeperHeight
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -105,7 +106,7 @@ class BlockView(
     private fun closed(reason: Reason, state: State, now: Now): Words {
         val (title, body) = when (reason) {
             Reason.NO_OPENS_LEFT -> {
-                val opens = state.limits.getValue(pkg).opens
+                val opens = state.limitsOn(now.local.toLocalDate()).getValue(pkg).opens
                 context.getString(R.string.no_opens_title) to plural(R.plurals.no_opens_body, opens, opens, name)
             }
             Reason.SCHEDULE -> context.getString(R.string.closed_until, name, clock(state.schedule!!.end)) to
@@ -127,12 +128,11 @@ class BlockView(
     /** The words matter most, so the owl only gets the height they leave over. The buttons stay at the bottom. */
     private fun layout(w: Words): View {
         val config = resources.configuration
-        val wordsHeight = 450 * (1 + (config.fontScale - 1).coerceAtLeast(0f) * 0.6f)
-        val artHeight = (config.screenHeightDp - wordsHeight).toInt().coerceAtMost(ART_HEIGHT)
+        val artHeight = keeperHeight(config)
         val roomy = artHeight > 200
         val sideways = config.screenHeightDp < 480
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        if (artHeight >= 90) content.addView(ImageView(context).apply {
+        if (artHeight > 0) content.addView(ImageView(context).apply {
             setImageResource(w.art)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO // the text says the same thing
         }, LinearLayout.LayoutParams(dp(artHeight * 248 / 272), dp(artHeight)).apply {
@@ -206,6 +206,5 @@ class BlockView(
 
     private companion object {
         const val STRAY_TAP_MS = 600L
-        const val ART_HEIGHT = 329 // 300 wide
     }
 }

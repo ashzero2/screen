@@ -1,80 +1,115 @@
 package io.github.ashzero2.screen
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.ashzero2.screen.core.*
+import io.github.ashzero2.screen.core.State
 import io.github.ashzero2.screen.ui.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** What stands between the user and working blocking. */
-private enum class Step { USAGE, OVERLAY, READY }
+/** Everything the screens show, read together so they never disagree. */
+private data class Snapshot(val state: State, val now: Now, val usage: Boolean, val overlay: Boolean) {
+    val blocking get() = usage && overlay
+}
 
 class MainActivity : ComponentActivity() {
-    private var step by mutableStateOf(Step.USAGE)
-    private var limited by mutableIntStateOf(0)
+    private lateinit var snapshot: MutableState<Snapshot>
+
+    private fun read() = Snapshot(Store.state(this), now(this), hasUsageAccess(this), Settings.canDrawOverlays(this))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ScreenTheme { StatusScreen(step, limited, ::openSettings) } }
-    }
-
-    // Permissions are granted in Settings, so look again each time the user comes back.
-    override fun onResume() {
-        super.onResume()
-        step = when {
-            !hasUsageAccess(this) -> Step.USAGE
-            !Settings.canDrawOverlays(this) -> Step.OVERLAY
-            else -> Step.READY
+        snapshot = mutableStateOf(read())
+        // Permissions change in Settings and counts change with time, so look again every second while visible.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    snapshot.value = read()
+                    if (snapshot.value.blocking && BlockerService.running == null) BlockerService.start(this@MainActivity)
+                    delay(1_000)
+                }
+            }
         }
-        limited = Store.state(this).limits.size
-        if (step == Step.READY && BlockerService.running == null) BlockerService.start(this)
+        setContent { ScreenTheme { Screens(snapshot.value) } }
     }
 
-    private fun openSettings() = startActivity(
-        if (step == Step.USAGE) Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-        else Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-}
+    private fun change(edit: (State) -> State) {
+        Store.update(this, edit)
+        snapshot.value = read()
+    }
 
-@Composable
-private fun StatusScreen(step: Step, limited: Int, openSettings: () -> Unit) {
-    val type = MaterialTheme.typography
-    val soft = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(24.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            KeeperArt(if (step == Step.READY) Keeper.HAPPY else Keeper.ASKING, 300.dp, Modifier.align(Alignment.CenterHorizontally))
-            Text(stringResource(when (step) {
-                Step.USAGE -> R.string.usage_title
-                Step.OVERLAY -> R.string.overlay_title
-                Step.READY -> R.string.ready_title
-            }), Modifier.padding(top = 32.dp).semantics { heading() }, MaterialTheme.colorScheme.onBackground, style = type.headlineMedium)
-            Text(when (step) {
-                Step.USAGE -> stringResource(R.string.usage_body)
-                Step.OVERLAY -> stringResource(R.string.overlay_body)
-                Step.READY -> if (limited == 0) stringResource(R.string.ready_none) else pluralStringResource(R.plurals.ready_some, limited, limited)
-            }, Modifier.padding(top = 14.dp), soft, style = type.bodyLarge)
-            if (step != Step.READY) Text(
-                stringResource(R.string.find_row, stringResource(R.string.app_name),
-                    stringResource(if (step == Step.USAGE) R.string.usage_place else R.string.overlay_place)),
-                Modifier.padding(vertical = 24.dp), MaterialTheme.colorScheme.onBackground, style = type.titleMedium)
+    /** The open screens, newest last: "welcome", "apps", "limit:<package>", "access", "ready:<package>", "home". */
+    @Composable
+    private fun Screens(s: Snapshot) {
+        val context = LocalContext.current
+        val prefs = Store.prefs(context)
+        val today = s.now.local.toLocalDate()
+        val limits = s.state.limitsOn(today)
+        var setUp by rememberSaveable { mutableStateOf(prefs.getBoolean("setUp", false)) }
+        var stack by rememberSaveable { mutableStateOf(listOf(if (setUp) "home" else if (limits.isEmpty()) "welcome" else "access")) }
+        var picked by rememberSaveable { mutableStateOf<String?>(null) }
+        val apps by produceState<List<AppInfo>?>(null) { value = withContext(Dispatchers.IO) { limitableApps(context) } }
+        val names = remember(limits.keys) { limits.keys.filter(::isInstalled).associateWith { appLabel(context, it) } }
+
+        fun go(to: String) { stack = stack + to }
+        fun back() { stack = stack.dropLast(1) }
+        fun home() {
+            if (!setUp) { setUp = true; prefs.edit().putBoolean("setUp", true).apply() }
+            stack = listOf("home")
         }
-        if (step != Step.READY) MainButton(stringResource(R.string.open_settings), openSettings)
+        BackHandler(stack.size > 1) { back() }
+
+        val at = stack.last()
+        val pkg = at.substringAfter(':', "")
+        when (at.substringBefore(':')) {
+            "welcome" -> Welcome(apps, picked, { picked = it }, { go("apps") }, { go("limit:$it") })
+            "apps" -> AppPicker(apps, limits.keys, ::back) { if (setUp) go("limit:$it") else { picked = it; back() } }
+            "limit" -> LimitScreen(appLabel(context, pkg), limits[pkg], { mustWait(pkg, it, s.state, s.now) }, ::back,
+                save = { limit ->
+                    change { changeLimit(pkg, limit, it, now(context)) }
+                    if (setUp) home() else go("access")
+                },
+                remove = { change { changeLimit(pkg, null, it, now(context)) }; home() })
+            "access" -> if (s.blocking) LaunchedEffect(Unit) {
+                val first = limits.keys.firstOrNull()
+                if (setUp || first == null) home() else stack = listOf("ready:$first")
+            } else Access(!s.usage, { openPermission(!s.usage) }, ::openAppInfo, ::home)
+            "ready" -> Ready(appLabel(context, pkg), { home(); openApp(pkg) }, ::home)
+            "home" -> Home(s.state, s.now, names, s.blocking, { go("limit:$it") }, { go("apps") }, { go("access") })
+        }
     }
+
+    private fun isInstalled(pkg: String) = packageManager.getLaunchIntentForPackage(pkg) != null
+
+    private fun openApp(pkg: String) = packageManager.getLaunchIntentForPackage(pkg)?.let(::startActivity)
+
+    private fun openPermission(usage: Boolean) {
+        val action = if (usage) Settings.ACTION_USAGE_ACCESS_SETTINGS else Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+        // Some phones open our own row when given the package; others only accept the plain list.
+        try {
+            startActivity(Intent(action, Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(action))
+        }
+    }
+
+    private fun openAppInfo() =
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
 }
