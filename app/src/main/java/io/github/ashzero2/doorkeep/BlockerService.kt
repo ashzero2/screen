@@ -22,12 +22,26 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import io.github.ashzero2.doorkeep.core.*
+import io.github.ashzero2.doorkeep.core.AppEvent
+import io.github.ashzero2.doorkeep.core.Decision
+import io.github.ashzero2.doorkeep.core.ForegroundTracker
+import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.State
+import io.github.ashzero2.doorkeep.core.addSpent
+import io.github.ashzero2.doorkeep.core.decide
+import io.github.ashzero2.doorkeep.core.endSession
+import io.github.ashzero2.doorkeep.core.leaveApp
 
 /** Watches which app is open while the screen is on, and covers it when a rule says so. */
 class BlockerService : Service() {
     /** One effort to cover one app. [openedAt] is when Android says the app came to the front. */
-    private class Attempt(val pkg: String, val openedAt: Long, val detectedAt: Long, val midSession: Boolean, val asks: Boolean) {
+    private class Attempt(
+        val pkg: String,
+        val openedAt: Long,
+        val detectedAt: Long,
+        val midSession: Boolean,
+        val asks: Boolean,
+    ) {
         /** True once the user has gone in or gone elsewhere. */
         var settled = false
         var lastTry = 0L
@@ -50,25 +64,27 @@ class BlockerService : Service() {
     @Volatile private var attempt: Attempt? = null
     private var overlay: View? = null // main thread only
 
-    private val phone = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_UNLOCKED) return begin()
-            if (!ready) return
-            when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> worker.removeCallbacks(poll)
-                Intent.ACTION_SCREEN_ON -> restartPolling()
-                // Event times shift with the clock, so rebuild from scratch.
-                Intent.ACTION_TIME_CHANGED -> worker.post { resetTracker() }
+    private val phone =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_USER_UNLOCKED) return begin()
+                if (!ready) return
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> worker.removeCallbacks(poll)
+                    Intent.ACTION_SCREEN_ON -> restartPolling()
+                    // Event times shift with the clock, so rebuild from scratch.
+                    Intent.ACTION_TIME_CHANGED -> worker.post { resetTracker() }
+                }
             }
         }
-    }
 
-    private val poll = object : Runnable {
-        override fun run() {
-            tick()
-            worker.postDelayed(this, POLL_MS)
+    private val poll =
+        object : Runnable {
+            override fun run() {
+                tick()
+                worker.postDelayed(this, POLL_MS)
+            }
         }
-    }
 
     override fun onBind(intent: Intent?) = null
 
@@ -76,10 +92,15 @@ class BlockerService : Service() {
         super.onCreate()
         running = this
         startInForeground()
-        registerReceiver(phone, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_USER_UNLOCKED)
-        })
+        registerReceiver(
+            phone,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_USER_UNLOCKED)
+            },
+        )
         // Right after a restart the saved rules can't be read until the phone is unlocked once.
         if (getSystemService(UserManager::class.java).isUserUnlocked) begin()
     }
@@ -93,7 +114,8 @@ class BlockerService : Service() {
         clearAlert(this)
         notifyStatus(canBlock(this))
         // Load the fonts now, so the first block of the day is not the slow one.
-        resources.getFont(R.font.familjen_grotesk); resources.getFont(R.font.atkinson_hyperlegible_next)
+        resources.getFont(R.font.familjen_grotesk)
+        resources.getFont(R.font.atkinson_hyperlegible_next)
         reportGap()
         resetTracker()
         if (getSystemService(PowerManager::class.java).isInteractive) restartPolling()
@@ -137,7 +159,8 @@ class BlockerService : Service() {
         countTime(open.filter { state.grants[it] != null }, state, now)
         warn(open, state, now)
         val target = blocked.maxByOrNull { visible.getValue(it) }
-        // Keep the last attempt: the covered app often pauses before the block screen reports it was drawn.
+        // Keep the last attempt: the covered app often pauses before the block screen reports it
+        // was drawn.
         if (target != null) cover(target, visible.getValue(target), now)
         else if (!blockScreenOnItsWay(now)) main.post { hideOverlay() }
         allowed = open.toSet()
@@ -147,26 +170,39 @@ class BlockerService : Service() {
     private val lastSeen = HashMap<String, Long>()
     private var lastTick = 0L
 
-    /** Adds up time in the open apps, and ends a session on a daily total once the user has been away for a minute. */
+    /**
+     * Adds up time in the open apps, and ends a session on a daily total once the user has been
+     * away for a minute.
+     */
     private fun countTime(open: List<String>, state: State, now: Now) {
         val passed = (now.elapsed - lastTick).coerceIn(0, 4 * POLL_MS)
         lastTick = now.elapsed
         val limits = state.limitsOn(now.local.toLocalDate())
-        val gone = state.grants.keys.filter { limits[it]?.daily == true && now.elapsed - lastSeen.getOrPut(it) { now.elapsed } > AWAY_MS }
+        val gone =
+            state.grants.keys.filter {
+                limits[it]?.daily == true &&
+                    now.elapsed - lastSeen.getOrPut(it) { now.elapsed } > AWAY_MS
+            }
         for (pkg in open) {
             lastSeen[pkg] = now.elapsed
-            if ((state.passes[pkg]?.remaining(now) ?: 0) == 0L) unsaved.merge(pkg, passed, Long::plus)
+            if ((state.passes[pkg]?.remaining(now) ?: 0) == 0L)
+                unsaved.merge(pkg, passed, Long::plus)
         }
-        // Writing the file four times a second would be wasteful, but the last moments must be exact.
+        // Writing the file four times a second would be wasteful, but the last moments must be
+        // exact.
         val due = unsaved.any { (pkg, ms) ->
             val limit = limits[pkg]
-            ms >= SAVE_MS || pkg !in open || (limit?.daily == true && state.spentOn(pkg, now) + ms >= limit.minutes * 60_000L)
+            ms >= SAVE_MS ||
+                pkg !in open ||
+                (limit?.daily == true && state.spentOn(pkg, now) + ms >= limit.minutes * 60_000L)
         }
         if (!due && gone.isEmpty()) return
         val times = unsaved.toMap()
         unsaved.clear()
         gone.forEach(lastSeen::remove)
-        Store.update(this) { s -> gone.fold(addSpent(times, s, now)) { a, pkg -> endSession(pkg, a) } }
+        Store.update(this) { s ->
+            gone.fold(addSpent(times, s, now)) { a, pkg -> endSession(pkg, a) }
+        }
     }
 
     /** Open apps whose session still has longer to go than the notice needs. */
@@ -176,23 +212,45 @@ class BlockerService : Service() {
         for (pkg in open) {
             val left = state.timeLeft(pkg, now) ?: continue
             if (left > state.warn * 60_000L) beforeNotice.add(pkg)
-            else if (beforeNotice.remove(pkg) && left > 0 && state.warn > 0) notifyTimeLeft(pkg, left, state, now)
+            else if (beforeNotice.remove(pkg) && left > 0 && state.warn > 0)
+                notifyTimeLeft(pkg, left, state, now)
         }
     }
 
     private fun notifyTimeLeft(pkg: String, left: Long, state: State, now: Now) {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("time", getString(R.string.time_channel), NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(
+            NotificationChannel(
+                "time",
+                getString(R.string.time_channel),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+        )
         val limit = state.limitsOn(now.local.toLocalDate())[pkg]
         val opens = limit?.let { it.opens - state.opensUsed(pkg, now) } ?: 0
-        val body = when {
-            (state.passes[pkg]?.remaining(now) ?: 0) > 0 -> getString(R.string.time_left_pass)
-            limit?.daily == true || opens <= 0 -> getString(R.string.time_left_last)
-            else -> resources.getQuantityString(R.plurals.time_left_opens, opens, opens)
-        }
-        manager.notify(3, Notification.Builder(this, "time").setSmallIcon(R.drawable.ic_status)
-            .setContentTitle(resources.getQuantityString(R.plurals.time_left, state.warn, state.warn, appLabel(this, pkg)))
-            .setContentText(body).setCategory(Notification.CATEGORY_REMINDER).setTimeoutAfter(left).build())
+        val body =
+            when {
+                (state.passes[pkg]?.remaining(now) ?: 0) > 0 -> getString(R.string.time_left_pass)
+                limit?.daily == true || opens <= 0 -> getString(R.string.time_left_last)
+                else -> resources.getQuantityString(R.plurals.time_left_opens, opens, opens)
+            }
+        manager.notify(
+            3,
+            Notification.Builder(this, "time")
+                .setSmallIcon(R.drawable.ic_status)
+                .setContentTitle(
+                    resources.getQuantityString(
+                        R.plurals.time_left,
+                        state.warn,
+                        state.warn,
+                        appLabel(this, pkg),
+                    )
+                )
+                .setContentText(body)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setTimeoutAfter(left)
+                .build(),
+        )
         EventLog.add(this, "NOTICE $pkg ${left / 1000}s left")
     }
 
@@ -211,15 +269,25 @@ class BlockerService : Service() {
 
     private fun cover(pkg: String, openedAt: Long, now: Now) {
         var current = attempt
-        val reopened = current != null && current.openedAt != openedAt &&
-            // An app that moves from its splash screen to its main screen is still the same opening.
-            (current.shown || openedAt - current.openedAt > SAME_OPENING_MS)
+        val reopened =
+            current != null &&
+                current.openedAt != openedAt &&
+                // An app that moves from its splash screen to its main screen is still the same
+                // opening.
+                (current.shown || openedAt - current.openedAt > SAME_OPENING_MS)
         if (current == null || current.pkg != pkg || pkg in allowed || reopened) {
-            current = Attempt(pkg, openedAt, now.wall, midSession = pkg in allowed,
-                asks = decide(pkg, Store.state(this), now) is Decision.Pause)
+            current =
+                Attempt(
+                    pkg,
+                    openedAt,
+                    now.wall,
+                    midSession = pkg in allowed,
+                    asks = decide(pkg, Store.state(this), now) is Decision.Pause,
+                )
             attempt = current
         }
-        // Retry only while the app is still in front. Split-screen keeps it there, so stop after a few tries;
+        // Retry only while the app is still in front. Split-screen keeps it there, so stop after a
+        // few tries;
         // the overlay stays up for as long as the app is visible.
         if (current.tries >= MAX_TRIES || now.elapsed - current.lastTry < RETRY_MS) return
         current.lastTry = now.elapsed
@@ -233,7 +301,9 @@ class BlockerService : Service() {
     /** True in the short time between the app pausing and the block activity being drawn. */
     private fun blockScreenOnItsWay(now: Now): Boolean {
         val a = attempt ?: return false
-        return !a.activityDrawn && now.elapsed - a.lastTry < 2_000 && tracker.focused.let { it == null || it == packageName }
+        return !a.activityDrawn &&
+            now.elapsed - a.lastTry < 2_000 &&
+            tracker.focused.let { it == null || it == packageName }
     }
 
     /** Called once a block screen has actually been drawn. */
@@ -243,37 +313,67 @@ class BlockerService : Service() {
         if (a.shown) return
         a.shown = true
         val drawn = System.currentTimeMillis()
-        if (a.midSession) EventLog.add(this, "BLOCKED $pkg while open, drawn=${drawn - a.detectedAt} via=$via")
-        else EventLog.add(this, "BLOCKED $pkg detected=${a.detectedAt - a.openedAt} drawn=${drawn - a.openedAt} via=$via")
+        if (a.midSession)
+            EventLog.add(this, "BLOCKED $pkg while open, drawn=${drawn - a.detectedAt} via=$via")
+        else
+            EventLog.add(
+                this,
+                "BLOCKED $pkg detected=${a.detectedAt - a.openedAt} drawn=${drawn - a.openedAt} via=$via",
+            )
     }
 
     private fun showOverlay(pkg: String, ended: Boolean) {
         if (overlay != null || attempt?.pkg != pkg) return
         if (decide(pkg, Store.state(this), now(this)) == Decision.Allow) return
-        val view = BlockView(this, pkg, ended, onLeave = { goHome(this); hideOverlay() }, onAllowed = {
-            BlockActivity.current?.finish()
-            hideOverlay()
-        })
+        val view =
+            BlockView(
+                this,
+                pkg,
+                ended,
+                onLeave = {
+                    goHome(this)
+                    hideOverlay()
+                },
+                onAllowed = {
+                    BlockActivity.current?.finish()
+                    hideOverlay()
+                },
+            )
         // Cover the whole screen, bars included, and keep our own text clear of them.
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
-                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val i =
+                    insets.getInsets(
+                        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                    )
                 v.setPadding(i.left, i.top, i.right, i.bottom)
-            } else @Suppress("DEPRECATION") v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            } else
+                @Suppress("DEPRECATION")
+                v.setPadding(
+                    insets.systemWindowInsetLeft,
+                    insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight,
+                    insets.systemWindowInsetBottom,
+                )
             insets
         }
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR,
-            PixelFormat.OPAQUE).apply {
-            title = "BlockOverlay"
-            if (Build.VERSION.SDK_INT >= 30) {
-                fitInsetsTypes = 0
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
-        }
+        val params =
+            WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR,
+                    PixelFormat.OPAQUE,
+                )
+                .apply {
+                    title = "BlockOverlay"
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        fitInsetsTypes = 0
+                        layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    }
+                }
         try {
             getSystemService(WindowManager::class.java).addView(view, params)
         } catch (e: WindowManager.BadTokenException) {
@@ -282,8 +382,13 @@ class BlockerService : Service() {
         }
         overlay = view
         if (Build.VERSION.SDK_INT >= 30) {
-            val dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            view.windowInsetsController?.setSystemBarsAppearance(if (resources.getBoolean(R.bool.light)) dark else 0, dark)
+            val dark =
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            view.windowInsetsController?.setSystemBarsAppearance(
+                if (resources.getBoolean(R.bool.light)) dark else 0,
+                dark,
+            )
         }
         view.viewTreeObserver.registerFrameCommitCallback { onBlockDrawn(pkg, "overlay") }
     }
@@ -297,43 +402,76 @@ class BlockerService : Service() {
     private fun checkHealth(now: Now) {
         if (lastHealth != 0L && now.elapsed - lastHealth < HEALTH_MS) return
         lastHealth = now.elapsed
-        Store.prefs(this).edit().putLong("beatWall", now.wall).putLong("beatElapsed", now.elapsed).putInt("beatBoot", now.boot).apply()
+        Store.prefs(this)
+            .edit()
+            .putLong("beatWall", now.wall)
+            .putLong("beatElapsed", now.elapsed)
+            .putInt("beatBoot", now.boot)
+            .apply()
         val ok = canBlock(this)
         if (ok != healthy) {
             healthy = ok
             EventLog.add(this, if (ok) "HEALTH ok" else "HEALTH permission missing")
             notifyStatus(ok)
-            if (ok) clearAlert(this) else alert(this, getString(R.string.home_off), getString(
-                if (hasUsageAccess(this)) R.string.alert_overlay_body else R.string.alert_usage_body))
+            if (ok) clearAlert(this)
+            else
+                alert(
+                    this,
+                    getString(R.string.home_off),
+                    getString(
+                        if (hasUsageAccess(this)) R.string.alert_overlay_body
+                        else R.string.alert_usage_body
+                    ),
+                )
         }
     }
 
     private fun reportGap() {
         val p = Store.prefs(this)
         val now = now(this)
-        val note = when {
-            !p.contains("beatWall") -> "first start"
-            p.getInt("beatBoot", -1) != now.boot -> "after reboot, ${SystemClock.elapsedRealtime() / 1000}s since boot"
-            else -> "same boot, ${(now.elapsed - p.getLong("beatElapsed", 0)) / 1000}s since last heartbeat (screen-off time included)"
-        }
+        val note =
+            when {
+                !p.contains("beatWall") -> "first start"
+                p.getInt("beatBoot", -1) != now.boot ->
+                    "after reboot, ${SystemClock.elapsedRealtime() / 1000}s since boot"
+                else ->
+                    "same boot, ${(now.elapsed - p.getLong("beatElapsed", 0)) / 1000}s since last heartbeat (screen-off time included)"
+            }
         EventLog.add(this, "SERVICE START $note")
     }
 
     private fun startInForeground() {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("status", getString(R.string.status), NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(
+                NotificationChannel(
+                    "status",
+                    getString(R.string.status),
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+            )
         val n = notification(true)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (Build.VERSION.SDK_INT >= 34)
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
     }
 
-    private fun notifyStatus(ok: Boolean) = getSystemService(NotificationManager::class.java).notify(1, notification(ok))
+    private fun notifyStatus(ok: Boolean) =
+        getSystemService(NotificationManager::class.java).notify(1, notification(ok))
 
-    private fun notification(ok: Boolean) = Notification.Builder(this, "status")
-        .setSmallIcon(R.drawable.ic_status)
-        .setContentTitle(getString(if (ok) R.string.status_on else R.string.home_off))
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-        .setOngoing(true).build()
+    private fun notification(ok: Boolean) =
+        Notification.Builder(this, "status")
+            .setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(getString(if (ok) R.string.status_on else R.string.home_off))
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE,
+                )
+            )
+            .setOngoing(true)
+            .build()
 
     companion object {
         private const val POLL_MS = 250L
@@ -346,13 +484,22 @@ class BlockerService : Service() {
         private const val SAVE_MS = 15_000L
 
         @Volatile var running: BlockerService? = null
-        fun start(context: Context) = context.startForegroundService(Intent(context, BlockerService::class.java))
+
+        fun start(context: Context) =
+            context.startForegroundService(Intent(context, BlockerService::class.java))
     }
 }
 
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action in setOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
-            && BlockerService.running == null) startOrAlert(context, intent.action!!.substringAfterLast('.'))
+        if (
+            intent.action in
+                setOf(
+                    Intent.ACTION_LOCKED_BOOT_COMPLETED,
+                    Intent.ACTION_BOOT_COMPLETED,
+                    Intent.ACTION_MY_PACKAGE_REPLACED,
+                ) && BlockerService.running == null
+        )
+            startOrAlert(context, intent.action!!.substringAfterLast('.'))
     }
 }

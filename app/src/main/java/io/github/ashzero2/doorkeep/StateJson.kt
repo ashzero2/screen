@@ -1,68 +1,146 @@
 package io.github.ashzero2.doorkeep
 
-import io.github.ashzero2.doorkeep.core.*
-import org.json.JSONArray
-import org.json.JSONObject
+import io.github.ashzero2.doorkeep.core.Deadline
+import io.github.ashzero2.doorkeep.core.Later
+import io.github.ashzero2.doorkeep.core.LaterMode
+import io.github.ashzero2.doorkeep.core.Limit
+import io.github.ashzero2.doorkeep.core.Mode
+import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.State
+import io.github.ashzero2.doorkeep.core.Timed
+import io.github.ashzero2.doorkeep.core.WAIT_GROWS
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Raise this when the format changes, and teach [toState] to read the older one. */
 private const val FORMAT = 1
 
-fun State.toJson(): JSONObject = JSONObject().apply {
-    put("format", FORMAT)
-    put("limits", JSONObject().also { o ->
-        limits.forEach { (pkg, l) -> o.put(pkg, JSONObject().put("opens", l.opens).put("minutes", l.minutes)) }
-    })
-    put("later", JSONObject().also { o ->
-        later.forEach { (pkg, l) ->
-            o.put(pkg, JSONObject().put("from", l.from.toString()).apply {
-                l.limit?.let { put("opens", it.opens); put("minutes", it.minutes) }
-            })
-        }
-    })
-    put("modes", JSONArray(modes.values.map { it.toJson() }))
-    put("laterModes", JSONObject().also { o ->
-        laterModes.forEach { (id, l) ->
-            o.put("$id", JSONObject().put("from", l.from.toString()).apply { l.mode?.let { put("mode", it.toJson()) } })
-        }
-    })
-    put("timed", JSONArray(timed.map {
-        JSONObject().put("mode", it.mode).put("name", it.name).put("apps", JSONArray(it.apps)).put("until", it.until.toJson())
-    }))
-    opensDay?.let { put("day", it.toString()) }
-    put("opens", JSONObject(opens))
-    put("grants", JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
-    put("passesUsed", passesUsed)
-    put("left", left)
-    put("spent", JSONObject(spent))
-    put("wait", wait)
-    put("warn", warn)
-    put("name", name)
-    put("reason", reason)
-    put("wallpaper", wallpaper)
-    put("makerBattery", makerBattery)
-    put("passes", JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
-}
+fun State.toJson(): JSONObject =
+    JSONObject().apply {
+        put("format", FORMAT)
+        put(
+            "limits",
+            JSONObject().also { o ->
+                limits.forEach { (pkg, l) ->
+                    o.put(pkg, JSONObject().put("opens", l.opens).put("minutes", l.minutes))
+                }
+            },
+        )
+        put(
+            "later",
+            JSONObject().also { o ->
+                later.forEach { (pkg, l) ->
+                    o.put(
+                        pkg,
+                        JSONObject().put("from", l.from.toString()).apply {
+                            l.limit?.let {
+                                put("opens", it.opens)
+                                put("minutes", it.minutes)
+                            }
+                        },
+                    )
+                }
+            },
+        )
+        put("modes", JSONArray(modes.values.map { it.toJson() }))
+        put(
+            "laterModes",
+            JSONObject().also { o ->
+                laterModes.forEach { (id, l) ->
+                    o.put(
+                        "$id",
+                        JSONObject().put("from", l.from.toString()).apply {
+                            l.mode?.let { put("mode", it.toJson()) }
+                        },
+                    )
+                }
+            },
+        )
+        put(
+            "timed",
+            JSONArray(
+                timed.map {
+                    JSONObject()
+                        .put("mode", it.mode)
+                        .put("name", it.name)
+                        .put("apps", JSONArray(it.apps))
+                        .put("until", it.until.toJson())
+                }
+            ),
+        )
+        opensDay?.let { put("day", it.toString()) }
+        put("opens", JSONObject(opens))
+        put(
+            "grants",
+            JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } },
+        )
+        put("passesUsed", passesUsed)
+        put("left", left)
+        put("spent", JSONObject(spent))
+        put("wait", wait)
+        put("warn", warn)
+        put("name", name)
+        put("reason", reason)
+        put("wallpaper", wallpaper)
+        put("makerBattery", makerBattery)
+        put(
+            "passes",
+            JSONObject().also { o -> passes.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } },
+        )
+    }
 
 fun JSONObject.toState(): State {
     require(getInt("format") <= FORMAT) { "saved by a newer version of the app" }
     return State(
-        limits = getJSONObject("limits").let { o ->
-            o.toMap { k -> o.getJSONObject(k).toLimit() }
-        },
-        later = optJSONObject("later")?.let { o ->
-            o.toMap { k -> o.getJSONObject(k).let { Later(LocalDate.parse(it.getString("from")), if (it.has("opens")) it.toLimit() else null) } }
-        }.orEmpty(),
-        modes = optJSONArray("modes")?.objects()?.map { it.toMode() }.orEmpty().associateBy { it.id },
-        laterModes = optJSONObject("laterModes")?.let { o ->
-            o.toMap { k -> o.getJSONObject(k).let { LaterMode(LocalDateTime.parse(it.getString("from")), it.optJSONObject("mode")?.toMode()) } }
-        }.orEmpty().mapKeys { it.key.toInt() },
-        timed = optJSONArray("timed")?.objects()?.map {
-            Timed(it.getInt("mode"), it.getString("name"), it.getJSONArray("apps").strings().toSet(), it.getJSONObject("until").toDeadline())
-        }.orEmpty(),
+        limits =
+            getJSONObject("limits").let { o ->
+                o.toMap { k -> o.getJSONObject(k).toLimit() }
+            },
+        later =
+            optJSONObject("later")
+                ?.let { o ->
+                    o.toMap { k ->
+                        o.getJSONObject(k).let {
+                            Later(
+                                LocalDate.parse(it.getString("from")),
+                                if (it.has("opens")) it.toLimit() else null,
+                            )
+                        }
+                    }
+                }
+                .orEmpty(),
+        modes =
+            optJSONArray("modes")?.objects()?.map { it.toMode() }.orEmpty().associateBy { it.id },
+        laterModes =
+            optJSONObject("laterModes")
+                ?.let { o ->
+                    o.toMap { k ->
+                        o.getJSONObject(k).let {
+                            LaterMode(
+                                LocalDateTime.parse(it.getString("from")),
+                                it.optJSONObject("mode")?.toMode(),
+                            )
+                        }
+                    }
+                }
+                .orEmpty()
+                .mapKeys { it.key.toInt() },
+        timed =
+            optJSONArray("timed")
+                ?.objects()
+                ?.map {
+                    Timed(
+                        it.getInt("mode"),
+                        it.getString("name"),
+                        it.getJSONArray("apps").strings().toSet(),
+                        it.getJSONObject("until").toDeadline(),
+                    )
+                }
+                .orEmpty(),
         opensDay = if (has("day")) LocalDate.parse(getString("day")) else null,
         opens = getJSONObject("opens").let { o -> o.toMap(o::getInt) },
         grants = getJSONObject("grants").deadlines(),
@@ -79,31 +157,79 @@ fun JSONObject.toState(): State {
     )
 }
 
-/** Only the limits and modes in force. Today's counts and the user's name and reason stay on the phone. */
+/**
+ * Only the limits and modes in force. Today's counts and the user's name and reason stay on the
+ * phone.
+ */
 fun State.toBackup(now: Now): String =
-    State(limits = limitsOn(now.local.toLocalDate()), modes = modesAt(now.local), wait = wait, warn = warn).toJson().put("backup", "doorkeep").toString(2)
+    State(
+            limits = limitsOn(now.local.toLocalDate()),
+            modes = modesAt(now.local),
+            wait = wait,
+            warn = warn,
+        )
+        .toJson()
+        .put("backup", "doorkeep")
+        .toString(2)
 
-/** Throws if [text] is not a usable backup. Apps in [never] are dropped, because blocking them could make the phone unusable. */
+/**
+ * Throws if [text] is not a usable backup. Apps in [never] are dropped, because blocking them could
+ * make the phone unusable.
+ */
 fun readBackup(text: String, never: Set<String>): State {
     val json = JSONObject(text)
     require(json.optString("backup") == "doorkeep") { "not a backup" }
     val s = json.toState()
-    require(s.wait in WAIT_GROWS..60 && s.warn in 0..60 && s.limits.values.all { it.opens >= 0 && it.minutes > 0 } && s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }) { "bad numbers" }
-    return State(limits = s.limits - never,
-        modes = s.modes.mapValues { (_, m) -> m.copy(apps = m.apps - never) }.filterValues { it.apps.isNotEmpty() }, wait = s.wait, warn = s.warn)
+    require(
+        s.wait in WAIT_GROWS..60 &&
+            s.warn in 0..60 &&
+            s.limits.values.all { it.opens >= 0 && it.minutes > 0 } &&
+            s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }
+    ) {
+        "bad numbers"
+    }
+    return State(
+        limits = s.limits - never,
+        modes =
+            s.modes
+                .mapValues { (_, m) -> m.copy(apps = m.apps - never) }
+                .filterValues { it.apps.isNotEmpty() },
+        wait = s.wait,
+        warn = s.warn,
+    )
 }
 
-fun Mode.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("apps", JSONArray(apps))
-    .put("days", JSONArray(days.map { it.value })).put("start", start.toString()).put("end", end.toString())
+fun Mode.toJson(): JSONObject =
+    JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("apps", JSONArray(apps))
+        .put("days", JSONArray(days.map { it.value }))
+        .put("start", start.toString())
+        .put("end", end.toString())
 
-fun JSONObject.toMode() = Mode(getInt("id"), getString("name"), getJSONArray("apps").strings().toSet(),
-    getJSONArray("days").let { a -> List(a.length()) { DayOfWeek.of(a.getInt(it)) } }.toSet(),
-    LocalTime.parse(getString("start")), LocalTime.parse(getString("end")))
+fun JSONObject.toMode() =
+    Mode(
+        getInt("id"),
+        getString("name"),
+        getJSONArray("apps").strings().toSet(),
+        getJSONArray("days").let { a -> List(a.length()) { DayOfWeek.of(a.getInt(it)) } }.toSet(),
+        LocalTime.parse(getString("start")),
+        LocalTime.parse(getString("end")),
+    )
 
 private fun JSONArray.objects() = List(length(), ::getJSONObject)
+
 private fun JSONArray.strings() = List(length(), ::getString)
+
 private fun JSONObject.deadlines() = toMap { getJSONObject(it).toDeadline() }
+
 private fun JSONObject.toLimit() = Limit(getInt("opens"), getInt("minutes"))
-private fun Deadline.toJson() = JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot)
+
+private fun Deadline.toJson() =
+    JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot)
+
 private fun JSONObject.toDeadline() = Deadline(getLong("wall"), getLong("elapsed"), getInt("boot"))
-private fun <T> JSONObject.toMap(value: (String) -> T): Map<String, T> = keys().asSequence().associateWith(value)
+
+private fun <T> JSONObject.toMap(value: (String) -> T): Map<String, T> =
+    keys().asSequence().associateWith(value)

@@ -8,17 +8,25 @@ import android.os.Build
 import android.os.Bundle
 import android.window.OnBackInvokedDispatcher
 
-fun goHome(context: Context) = context.startActivity(
-    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+fun goHome(context: Context) =
+    context.startActivity(
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
 
 /** Takes over from the overlay. Being a real screen, it makes the app underneath pause. */
 class BlockActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = this
-        // Back must leave the app, not reveal it. Android 13+ reports the gesture here instead of onBackPressed.
+        // Back must leave the app, not reveal it. Android 13+ reports the gesture here instead of
+        // onBackPressed.
         if (Build.VERSION.SDK_INT >= 33)
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::leave)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                ::leave,
+            )
         render()
     }
 
@@ -30,7 +38,16 @@ class BlockActivity : Activity() {
 
     private fun render() {
         val pkg = intent.getStringExtra("pkg") ?: return finish()
-        setContentView(BlockView(this, pkg, intent.getBooleanExtra("ended", false), onLeave = ::leave, onAllowed = ::finish).apply { fitsSystemWindows = true })
+        setContentView(
+            BlockView(
+                    this,
+                    pkg,
+                    intent.getBooleanExtra("ended", false),
+                    onLeave = ::leave,
+                    onAllowed = ::finish,
+                )
+                .apply { fitsSystemWindows = true }
+        )
         window.decorView.viewTreeObserver.registerFrameCommitCallback {
             BlockerService.running?.onBlockDrawn(pkg, "activity")
         }
@@ -41,7 +58,10 @@ class BlockActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun leave() { goHome(this); finish() }
+    private fun leave() {
+        goHome(this)
+        finish()
+    }
 
     @Deprecated("Used below Android 13")
     @SuppressLint("GestureBackNavigation")
@@ -51,8 +71,10 @@ class BlockActivity : Activity() {
         /** Main thread only. */
         @SuppressLint("StaticFieldLeak") var current: BlockActivity? = null
 
-        fun intent(context: Context, pkg: String, ended: Boolean) = Intent(context, BlockActivity::class.java)
-            .putExtra("pkg", pkg).putExtra("ended", ended)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        fun intent(context: Context, pkg: String, ended: Boolean) =
+            Intent(context, BlockActivity::class.java)
+                .putExtra("pkg", pkg)
+                .putExtra("ended", ended)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

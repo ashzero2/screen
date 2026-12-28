@@ -21,7 +21,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import io.github.ashzero2.doorkeep.core.*
+import io.github.ashzero2.doorkeep.core.Closure
+import io.github.ashzero2.doorkeep.core.Decision
+import io.github.ashzero2.doorkeep.core.Limit
+import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.PASS_MINUTES
+import io.github.ashzero2.doorkeep.core.State
+import io.github.ashzero2.doorkeep.core.decide
 import io.github.ashzero2.doorkeep.ui.MOST_PIECES
 import io.github.ashzero2.doorkeep.ui.keeperHeight
 import io.github.ashzero2.doorkeep.ui.tint
@@ -32,22 +38,26 @@ import java.util.Date
 
 /** Follows the phone's 12 or 24 hour setting. Rounds up, so "until 9:30" is never too early. */
 fun clock(context: Context, t: LocalDateTime): String {
-    val minute = if (t.second > 0 || t.nano > 0) t.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1) else t
-    return DateFormat.getTimeFormat(context).format(Date.from(minute.atZone(ZoneId.systemDefault()).toInstant()))
+    val minute =
+        if (t.second > 0 || t.nano > 0) t.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1) else t
+    return DateFormat.getTimeFormat(context)
+        .format(Date.from(minute.atZone(ZoneId.systemDefault()).toInstant()))
 }
 
 /** "45 min", "2 h" or "1 h 30 min". */
-fun durationText(context: Context, minutes: Int): String = when {
-    minutes < 60 -> context.getString(R.string.time_min, minutes)
-    minutes % 60 == 0 -> context.getString(R.string.time_h, minutes / 60)
-    else -> context.getString(R.string.time_h_min, minutes / 60, minutes % 60)
-}
+fun durationText(context: Context, minutes: Int): String =
+    when {
+        minutes < 60 -> context.getString(R.string.time_min, minutes)
+        minutes % 60 == 0 -> context.getString(R.string.time_h, minutes / 60)
+        else -> context.getString(R.string.time_h_min, minutes / 60, minutes % 60)
+    }
 
 /**
  * The door shown in front of a limited app. The overlay and [BlockActivity] both use it.
  *
  * It uses plain views rather than Compose because it must appear at once from a background service.
- * While on screen it checks the rules every second, so it never shows yesterday's count after midnight.
+ * While on screen it checks the rules every second, so it never shows yesterday's count after
+ * midnight.
  *
  * [ended] means the app was open and its session has just run out.
  */
@@ -59,12 +69,27 @@ class BlockView(
     private val onLeave: () -> Unit,
     private val onAllowed: () -> Unit,
 ) : FrameLayout(context) {
-    private data class Words(val art: Int, val title: String, val body: String, val open: String?,
-        val leave: Int = R.string.leave, val pass: String? = null, val wait: Int = 0,
-        val bar: Bar? = null, val reason: Pair<String, String>? = null)
+    private data class Words(
+        val art: Int,
+        val title: String,
+        val body: String,
+        val open: String?,
+        val leave: Int = R.string.leave,
+        val pass: String? = null,
+        val wait: Int = 0,
+        val bar: Bar? = null,
+        val reason: Pair<String, String>? = null,
+    )
 
-    /** [part] of a bar cut into [pieces], with the times at its ends when it stands for a stretch of the day. */
-    private data class Bar(val part: Float, val pieces: Int = 1, val ends: Pair<String, String>? = null)
+    /**
+     * [part] of a bar cut into [pieces], with the times at its ends when it stands for a stretch of
+     * the day.
+     */
+    private data class Bar(
+        val part: Float,
+        val pieces: Int = 1,
+        val ends: Pair<String, String>? = null,
+    )
 
     private val name = appLabel(context, pkg)
     private var shown: Words? = null
@@ -73,12 +98,13 @@ class BlockView(
     private var openButton: Button? = null
     private val wallpaper = Store.state(context).wallpaper
 
-    private val refresh = object : Runnable {
-        override fun run() {
-            show()
-            postDelayed(this, if (secondsToWait() > 0) 200 else 1_000)
+    private val refresh =
+        object : Runnable {
+            override fun run() {
+                show()
+                postDelayed(this, if (secondsToWait() > 0) 200 else 1_000)
+            }
         }
-    }
 
     private fun tint(id: Int) = context.tint(id, wallpaper)
 
@@ -101,11 +127,17 @@ class BlockView(
     private fun show() {
         val now = now(context)
         val state = Store.state(context)
-        val words = when (val d = decide(pkg, state, now)) {
-            Decision.Allow -> return onAllowed()
-            is Decision.Pause -> (if (d.limit.daily) daily(d, state, now) else if (ended) timeUp(d) else pause(d)).copy(wait = state.waitFor(pkg, now), reason = reason(state))
-            is Decision.Block -> if (askingForPass && state.passesLeft(now) > 0) pass(state, now) else closed(d.by, state, now)
-        }
+        val words =
+            when (val d = decide(pkg, state, now)) {
+                Decision.Allow -> return onAllowed()
+                is Decision.Pause ->
+                    (if (d.limit.daily) daily(d, state, now)
+                        else if (ended) timeUp(d) else pause(d))
+                        .copy(wait = state.waitFor(pkg, now), reason = reason(state))
+                is Decision.Block ->
+                    if (askingForPass && state.passesLeft(now) > 0) pass(state, now)
+                    else closed(d.by, state, now)
+            }
         if (words != shown) {
             shown = words
             openButton = null
@@ -130,143 +162,250 @@ class BlockView(
     }
 
     /** The user's own words, or null if they gave none. */
-    private fun reason(state: State) = state.reason.takeIf { it.isNotEmpty() }?.let {
-        (if (state.name.isEmpty()) context.getString(R.string.reason_shown) else context.getString(R.string.reason_shown_name, state.name)) to it
-    }
+    private fun reason(state: State) =
+        state.reason
+            .takeIf { it.isNotEmpty() }
+            ?.let {
+                (if (state.name.isEmpty()) context.getString(R.string.reason_shown)
+                else context.getString(R.string.reason_shown_name, state.name)) to it
+            }
 
     private fun opensBar(used: Int, limit: Limit) = Bar(used / limit.opens.toFloat(), limit.opens)
 
-    private fun plural(id: Int, count: Int, vararg args: Any) = resources.getQuantityString(id, count, *args)
+    private fun plural(id: Int, count: Int, vararg args: Any) =
+        resources.getQuantityString(id, count, *args)
 
     private fun pause(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
-        val used = if (d.used == 0) context.getString(R.string.pause_unused) else plural(R.plurals.pause_used, d.used, d.used)
-        return Words(R.drawable.owl_peek, context.getString(R.string.pause_title, name),
+        val used =
+            if (d.used == 0) context.getString(R.string.pause_unused)
+            else plural(R.plurals.pause_used, d.used, d.used)
+        return Words(
+            R.drawable.owl_peek,
+            context.getString(R.string.pause_title, name),
             used + " " + plural(R.plurals.pause_left, left, left),
-            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes), bar = opensBar(d.used, d.limit))
+            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes),
+            bar = opensBar(d.used, d.limit),
+        )
     }
 
     private fun daily(d: Decision.Pause, state: State, now: Now): Words {
         val left = ((d.limit.minutes * 60_000L - state.spentOn(pkg, now) + 59_999) / 60_000).toInt()
-        return Words(R.drawable.owl_peek, context.getString(R.string.pause_title, name),
-            context.getString(R.string.daily_left, durationText(context, left), durationText(context, d.limit.minutes)), context.getString(R.string.open_app, name),
-            bar = Bar(state.spentOn(pkg, now) / (d.limit.minutes * 60_000f)))
+        return Words(
+            R.drawable.owl_peek,
+            context.getString(R.string.pause_title, name),
+            context.getString(
+                R.string.daily_left,
+                durationText(context, left),
+                durationText(context, d.limit.minutes),
+            ),
+            context.getString(R.string.open_app, name),
+            bar = Bar(state.spentOn(pkg, now) / (d.limit.minutes * 60_000f)),
+        )
     }
 
     private fun timeUp(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
-        return Words(R.drawable.owl_stand, plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
-            plural(R.plurals.time_up_body, left, left, name), plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes), bar = opensBar(d.used, d.limit))
+        return Words(
+            R.drawable.owl_stand,
+            plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
+            plural(R.plurals.time_up_body, left, left, name),
+            plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes),
+            bar = opensBar(d.used, d.limit),
+        )
     }
 
     private fun closed(by: Closure?, state: State, now: Now): Words {
-        val (title, body) = when {
-            by == null -> {
-                val limit = state.limitsOn(now.local.toLocalDate()).getValue(pkg)
-                val opens = limit.opens
-                if (limit.daily) context.getString(R.string.daily_over_title) to plural(R.plurals.daily_over_body, limit.minutes, limit.minutes, name)
-                else context.getString(R.string.no_opens_title) to plural(R.plurals.no_opens_body, opens, opens, name)
+        val (title, body) =
+            when {
+                by == null -> {
+                    val limit = state.limitsOn(now.local.toLocalDate()).getValue(pkg)
+                    val opens = limit.opens
+                    if (limit.daily)
+                        context.getString(R.string.daily_over_title) to
+                            plural(R.plurals.daily_over_body, limit.minutes, limit.minutes, name)
+                    else
+                        context.getString(R.string.no_opens_title) to
+                            plural(R.plurals.no_opens_body, opens, opens, name)
+                }
+                else ->
+                    context.getString(R.string.closed_until, name, clock(context, by.until)) to
+                        if (by.mode == 0) context.getString(R.string.closed_block_now)
+                        else context.getString(R.string.closed_mode, by.name)
             }
-            else -> context.getString(R.string.closed_until, name, clock(context, by.until)) to
-                if (by.mode == 0) context.getString(R.string.closed_block_now)
-                else context.getString(R.string.closed_mode, by.name)
-        }
         val left = state.passesLeft(now)
-        return Words(if (by == null) R.drawable.owl_sleep else R.drawable.owl_blocked, title, body, null,
+        return Words(
+            if (by == null) R.drawable.owl_sleep else R.drawable.owl_blocked,
+            title,
+            body,
+            null,
             pass = if (left > 0) plural(R.plurals.pass_offer, left, left) else null,
             // Whole minutes, so the screen isn't built again every second.
-            bar = by?.from?.let { from ->
-                val gone = ChronoUnit.MINUTES.between(from, now.local).toFloat()
-                Bar(gone / ChronoUnit.MINUTES.between(from, by.until).coerceAtLeast(1), ends = clock(context, from) to clock(context, by.until))
-            })
+            bar =
+                by?.from?.let { from ->
+                    val gone = ChronoUnit.MINUTES.between(from, now.local).toFloat()
+                    Bar(
+                        gone / ChronoUnit.MINUTES.between(from, by.until).coerceAtLeast(1),
+                        ends = clock(context, from) to clock(context, by.until),
+                    )
+                },
+        )
     }
 
     private fun pass(state: State, now: Now): Words {
         val after = state.passesLeft(now) - 1
-        return Words(R.drawable.owl_peek, context.getString(R.string.pass_title, name),
-            plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES) + " " +
-                if (after == 0) context.getString(R.string.pass_last) else plural(R.plurals.pass_after, after, after),
-            context.getString(R.string.pass_use), leave = R.string.pass_keep, reason = reason(state))
+        return Words(
+            R.drawable.owl_peek,
+            context.getString(R.string.pass_title, name),
+            plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES) +
+                " " +
+                if (after == 0) context.getString(R.string.pass_last)
+                else plural(R.plurals.pass_after, after, after),
+            context.getString(R.string.pass_use),
+            leave = R.string.pass_keep,
+            reason = reason(state),
+        )
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    /** The words matter most, so the owl only gets the height they leave over. The buttons stay at the bottom. */
+    /**
+     * The words matter most, so the owl only gets the height they leave over. The buttons stay at
+     * the bottom.
+     */
     private fun layout(w: Words): View {
         val config = resources.configuration
-        val artHeight = keeperHeight(config, (if (w.bar != null) 30 else 0) + (if (w.reason != null) 90 else 0))
+        val artHeight =
+            keeperHeight(config, (if (w.bar != null) 30 else 0) + (if (w.reason != null) 90 else 0))
         val roomy = artHeight > 180
         val sideways = config.screenHeightDp < 480
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        if (artHeight > 0) content.addView(ImageView(context).apply {
-            setImageResource(w.art)
-            scaleType = ImageView.ScaleType.FIT_START
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO // the text says the same thing
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(artHeight)))
-        content.addView(text(w.title, 36f, R.color.ink, R.font.familjen_grotesk, 600).apply {
-            // Older Android versions scale large headings until single words no longer fit.
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize.coerceAtMost(dp(60).toFloat()))
-            letterSpacing = -0.02f
-            setLineSpacing(0f, 0.92f)
-            breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
-            isAccessibilityHeading = true
-            setPadding(0, dp(if (roomy) 24 else 16), 0, 0)
-        })
-        content.addView(text(w.body, 19f, R.color.soft, R.font.atkinson_hyperlegible_next, 400).apply {
-            setLineSpacing(0f, 1.15f)
-            breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
-            setPadding(0, dp(12), 0, dp(if (w.bar == null) 24 else 14))
-        })
+        if (artHeight > 0)
+            content.addView(
+                ImageView(context).apply {
+                    setImageResource(w.art)
+                    scaleType = ImageView.ScaleType.FIT_START
+                    importantForAccessibility =
+                        IMPORTANT_FOR_ACCESSIBILITY_NO // the text says the same thing
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, dp(artHeight)),
+            )
+        content.addView(
+            text(w.title, 36f, R.color.ink, R.font.familjen_grotesk, 600).apply {
+                // Older Android versions scale large headings until single words no longer fit.
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize.coerceAtMost(dp(60).toFloat()))
+                letterSpacing = -0.02f
+                setLineSpacing(0f, 0.92f)
+                breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
+                isAccessibilityHeading = true
+                setPadding(0, dp(if (roomy) 24 else 16), 0, 0)
+            }
+        )
+        content.addView(
+            text(w.body, 19f, R.color.soft, R.font.atkinson_hyperlegible_next, 400).apply {
+                setLineSpacing(0f, 1.15f)
+                breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
+                setPadding(0, dp(12), 0, dp(if (w.bar == null) 24 else 14))
+            }
+        )
         w.bar?.let { b ->
-            content.addView(BarView(context, b.part, b.pieces, tint(R.color.time), tint(R.color.track)), LinearLayout.LayoutParams(MATCH_PARENT, dp(10)))
+            content.addView(
+                BarView(context, b.part, b.pieces, tint(R.color.time), tint(R.color.track)),
+                LinearLayout.LayoutParams(MATCH_PARENT, dp(10)),
+            )
             b.ends?.let { (from, to) ->
-                content.addView(LinearLayout(context).apply {
-                    setPadding(0, dp(4), 0, 0)
-                    addView(text(from, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                    addView(text(to, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
-                })
+                content.addView(
+                    LinearLayout(context).apply {
+                        setPadding(0, dp(4), 0, 0)
+                        addView(
+                            text(from, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400),
+                            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+                        )
+                        addView(text(to, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
+                    }
+                )
             }
         }
         w.reason?.let { (label, words) ->
-            content.addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(tint(R.color.surface)) }
-                setPadding(dp(16), dp(12), dp(16), dp(14))
-                addView(text(label, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
-                addView(text(words, 22f, R.color.ink, R.font.familjen_grotesk, 600))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (w.bar == null) 0 else 22); bottomMargin = dp(16) })
+            content.addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background =
+                        GradientDrawable().apply {
+                            cornerRadius = dp(16).toFloat()
+                            setColor(tint(R.color.surface))
+                        }
+                    setPadding(dp(16), dp(12), dp(16), dp(14))
+                    addView(text(label, 15f, R.color.soft, R.font.atkinson_hyperlegible_next, 400))
+                    addView(text(words, 22f, R.color.ink, R.font.familjen_grotesk, 600))
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    topMargin = dp(if (w.bar == null) 0 else 22)
+                    bottomMargin = dp(16)
+                },
+            )
         }
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
-            addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            val leave = button(context.getString(w.leave), filled = true) {
-                if (askingForPass) { askingForPass = false; show() } else onLeave()
-            }
-            val open = w.open?.let {
-                button(it, filled = false) {
-                    // The door can appear under a finger that was busy in the app. Don't let that tap spend anything.
-                    if (SystemClock.elapsedRealtime() - shownAt > STRAY_TAP_MS) {
-                        if (askingForPass) Store.pass(context, pkg) else Store.open(context, pkg)
-                        onAllowed()
+            addView(
+                ScrollView(context).apply { addView(content) },
+                LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f),
+            )
+            val leave =
+                button(context.getString(w.leave), filled = true) {
+                    if (askingForPass) {
+                        askingForPass = false
+                        show()
+                    } else onLeave()
+                }
+            val open =
+                w.open
+                    ?.let {
+                        button(it, filled = false) {
+                            // The door can appear under a finger that was busy in the app. Don't
+                            // let that tap spend anything.
+                            if (SystemClock.elapsedRealtime() - shownAt > STRAY_TAP_MS) {
+                                if (askingForPass) Store.pass(context, pkg)
+                                else Store.open(context, pkg)
+                                onAllowed()
+                            }
+                        }
                     }
-                }
-            }?.also { openButton = it } ?: w.pass?.let { button(it, filled = false) { askingForPass = true; shownAt = SystemClock.elapsedRealtime(); show() } }
-            addView(LinearLayout(context).apply {
-                orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                listOfNotNull(leave, open).forEachIndexed { i, b ->
-                    addView(b, (if (sideways) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)
-                    else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)).apply {
-                        topMargin = dp(12)
-                        if (sideways && i > 0) marginStart = dp(12)
-                    })
-                }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                    ?.also { openButton = it }
+                    ?: w.pass?.let {
+                        button(it, filled = false) {
+                            askingForPass = true
+                            shownAt = SystemClock.elapsedRealtime()
+                            show()
+                        }
+                    }
+            addView(
+                LinearLayout(context).apply {
+                    orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                    listOfNotNull(leave, open).forEachIndexed { i, b ->
+                        addView(
+                            b,
+                            (if (sideways) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)
+                                else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                                .apply {
+                                    topMargin = dp(12)
+                                    if (sideways && i > 0) marginStart = dp(12)
+                                },
+                        )
+                    }
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
         }
     }
 
     private fun text(value: String, size: Float, color: Int, font: Int, weight: Int) =
-        TextView(context).apply { text = value; textSize = size; style(color, font, weight) }
+        TextView(context).apply {
+            text = value
+            textSize = size
+            style(color, font, weight)
+        }
 
     private fun TextView.style(color: Int, font: Int, weight: Int) {
         setTextColor(tint(color))
@@ -274,24 +413,34 @@ class BlockView(
         fontVariationSettings = "'wght' $weight"
     }
 
-    private fun button(value: String, filled: Boolean, action: () -> Unit) = Button(context).apply {
-        val ink = tint(R.color.ink)
-        text = value
-        textSize = 19f
-        isAllCaps = false
-        letterSpacing = 0f
-        minHeight = dp(56)
-        stateListAnimator = null
-        style(if (filled) R.color.ground else R.color.ink, R.font.atkinson_hyperlegible_next, 600)
-        val shape = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            if (filled) setColor(ink) else setStroke(dp(2), ink)
+    private fun button(value: String, filled: Boolean, action: () -> Unit) =
+        Button(context).apply {
+            val ink = tint(R.color.ink)
+            text = value
+            textSize = 19f
+            isAllCaps = false
+            letterSpacing = 0f
+            minHeight = dp(56)
+            stateListAnimator = null
+            style(
+                if (filled) R.color.ground else R.color.ink,
+                R.font.atkinson_hyperlegible_next,
+                600,
+            )
+            val shape =
+                GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    if (filled) setColor(ink) else setStroke(dp(2), ink)
+                }
+            val mask =
+                GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(Color.WHITE)
+                }
+            val press = tint(if (filled) R.color.ground else R.color.ink)
+            background = RippleDrawable(ColorStateList.valueOf(press and 0x33FFFFFF), shape, mask)
+            setOnClickListener { action() }
         }
-        val mask = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.WHITE) }
-        val press = tint(if (filled) R.color.ground else R.color.ink)
-        background = RippleDrawable(ColorStateList.valueOf(press and 0x33FFFFFF), shape, mask)
-        setOnClickListener { action() }
-    }
 
     private companion object {
         const val STRAY_TAP_MS = 600L
@@ -300,11 +449,19 @@ class BlockView(
 
 /** How much is used. Decorative: the words above it say the same. */
 @SuppressLint("ViewConstructor")
-private class BarView(context: Context, private val part: Float, pieces: Int, private val time: Int, private val track: Int) : View(context) {
+private class BarView(
+    context: Context,
+    private val part: Float,
+    pieces: Int,
+    private val time: Int,
+    private val track: Int,
+) : View(context) {
     private val pieces = if (pieces > MOST_PIECES) 1 else pieces
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
 
     override fun onDraw(canvas: Canvas) {
         val unit = resources.displayMetrics.density
@@ -312,11 +469,22 @@ private class BarView(context: Context, private val part: Float, pieces: Int, pr
         val wide = (width - gap * (pieces - 1)) / pieces
         for (i in 0 until pieces) {
             val x = i * (wide + gap)
-            val fill = if (pieces == 1) part.coerceIn(0f, 1f) else if (i < Math.round(part * pieces)) 1f else 0f
+            val fill =
+                if (pieces == 1) part.coerceIn(0f, 1f)
+                else if (i < Math.round(part * pieces)) 1f else 0f
             paint.color = track
             canvas.drawRoundRect(x, 0f, x + wide, height.toFloat(), 4 * unit, 4 * unit, paint)
             paint.color = time
-            if (fill > 0) canvas.drawRoundRect(x, 0f, x + (wide * fill).coerceAtLeast(6 * unit), height.toFloat(), 4 * unit, 4 * unit, paint)
+            if (fill > 0)
+                canvas.drawRoundRect(
+                    x,
+                    0f,
+                    x + (wide * fill).coerceAtLeast(6 * unit),
+                    height.toFloat(),
+                    4 * unit,
+                    4 * unit,
+                    paint,
+                )
         }
     }
 }

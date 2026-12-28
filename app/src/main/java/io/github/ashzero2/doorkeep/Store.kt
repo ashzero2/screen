@@ -4,41 +4,48 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.AtomicFile
-import io.github.ashzero2.doorkeep.core.*
-import org.json.JSONObject
+import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.State
+import io.github.ashzero2.doorkeep.core.openApp
+import io.github.ashzero2.doorkeep.core.usePass
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.time.LocalDateTime
+import org.json.JSONObject
 
-fun now(context: Context) = Now(
-    wall = System.currentTimeMillis(),
-    elapsed = SystemClock.elapsedRealtime(),
-    boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0),
-    local = LocalDateTime.now(),
-)
+fun now(context: Context) =
+    Now(
+        wall = System.currentTimeMillis(),
+        elapsed = SystemClock.elapsedRealtime(),
+        boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0),
+        local = LocalDateTime.now(),
+    )
 
 /** The rules and today's progress. One JSON file, written on every change. */
 object Store {
     @Volatile private var cached: State? = null
 
-    fun state(context: Context): State = cached ?: synchronized(this) {
-        cached ?: read(context).also { cached = it }
-    }
+    fun state(context: Context): State =
+        cached
+            ?: synchronized(this) {
+                cached ?: read(context).also { cached = it }
+            }
 
-    fun update(context: Context, change: (State) -> State) = synchronized(this) {
-        val next = change(state(context))
-        val file = file(context)
-        val out = file.startWrite()
-        try {
-            out.write(next.toJson().toString().toByteArray())
-            file.finishWrite(out)
-        } catch (e: IOException) {
-            file.failWrite(out)
-            EventLog.add(context, "SAVE FAILED ${e.message}")
+    fun update(context: Context, change: (State) -> State) =
+        synchronized(this) {
+            val next = change(state(context))
+            val file = file(context)
+            val out = file.startWrite()
+            try {
+                out.write(next.toJson().toString().toByteArray())
+                file.finishWrite(out)
+            } catch (e: IOException) {
+                file.failWrite(out)
+                EventLog.add(context, "SAVE FAILED ${e.message}")
+            }
+            cached = next
         }
-        cached = next
-    }
 
     /** The user chose to open [pkg]: spend one open and start its session. */
     fun open(context: Context, pkg: String) {
@@ -59,11 +66,12 @@ object Store {
     private fun file(context: Context) = AtomicFile(File(context.filesDir, "state.json"))
 
     private fun read(context: Context): State {
-        val text = try {
-            file(context).readFully().decodeToString()
-        } catch (_: FileNotFoundException) {
-            return State()
-        }
+        val text =
+            try {
+                file(context).readFully().decodeToString()
+            } catch (_: FileNotFoundException) {
+                return State()
+            }
         return try {
             JSONObject(text).toState()
         } catch (e: Exception) {
@@ -79,10 +87,14 @@ object Store {
 object EventLog {
     private fun file(context: Context) = File(context.filesDir, "events.log")
 
-    @Synchronized fun add(context: Context, line: String) {
-        file(context).apply { if (length() > 2_000_000) delete() }.appendText("${LocalDateTime.now()} $line\n")
+    @Synchronized
+    fun add(context: Context, line: String) {
+        file(context)
+            .apply { if (length() > 2_000_000) delete() }
+            .appendText("${LocalDateTime.now()} $line\n")
     }
 
-    @Synchronized fun tail(context: Context, count: Int): List<String> =
+    @Synchronized
+    fun tail(context: Context, count: Int): List<String> =
         file(context).takeIf { it.exists() }?.readLines()?.takeLast(count).orEmpty()
 }

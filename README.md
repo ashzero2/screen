@@ -53,8 +53,10 @@ for testing.
 Run the checks:
 
 ```bash
-./gradlew testDebugUnitTest lintDebug
+./gradlew spotlessCheck testDebugUnitTest lintDebug
 ```
+
+`./gradlew spotlessApply` formats the code. The style is ktfmt's Kotlin style, 100 columns, with no wildcard imports.
 
 Measure how fast apps are covered on a connected phone. This replaces the rules set in the app:
 

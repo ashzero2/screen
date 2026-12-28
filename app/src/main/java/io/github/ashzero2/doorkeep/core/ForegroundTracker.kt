@@ -1,6 +1,13 @@
 package io.github.ashzero2.doorkeep.core
 
-enum class EventType { RESUMED, PAUSED, STOPPED, SCREEN_OFF, SHUTDOWN, STARTUP }
+enum class EventType {
+    RESUMED,
+    PAUSED,
+    STOPPED,
+    SCREEN_OFF,
+    SHUTDOWN,
+    STARTUP,
+}
 
 /** One usage event. [time] is wall-clock milliseconds, as Android reports it. */
 data class AppEvent(val time: Long, val type: EventType, val pkg: String = "", val cls: String = "")
@@ -8,8 +15,8 @@ data class AppEvent(val time: Long, val type: EventType, val pkg: String = "", v
 /**
  * Works out which apps are on screen from a stream of usage events.
  *
- * Feed it events from every app, not only the blocked ones: another app opening is
- * often the only sign that the previous one closed.
+ * Feed it events from every app, not only the blocked ones: another app opening is often the only
+ * sign that the previous one closed.
  */
 class ForegroundTracker(private val launchers: Set<String> = emptySet()) {
     private data class Screen(val pkg: String, val cls: String)
@@ -21,7 +28,8 @@ class ForegroundTracker(private val launchers: Set<String> = emptySet()) {
         val screen = Screen(e.pkg, e.cls)
         when (e.type) {
             EventType.RESUMED -> {
-                // The home screen replaces everything, which also clears apps whose PAUSED went missing.
+                // The home screen replaces everything, which also clears apps whose PAUSED went
+                // missing.
                 if (e.pkg in launchers) resumed.clear()
                 resumed[screen] = e.time
             }
@@ -29,10 +37,13 @@ class ForegroundTracker(private val launchers: Set<String> = emptySet()) {
                 if (closes(screen, e.time)) resumed.remove(screen)
                 awaitingStop.add(screen)
             }
-            // A STOPPED that follows a PAUSED may belong to an older copy of a screen that is open again.
+            // A STOPPED that follows a PAUSED may belong to an older copy of a screen that is open
+            // again.
             EventType.STOPPED ->
                 if (!awaitingStop.remove(screen) && closes(screen, e.time)) resumed.remove(screen)
-            EventType.SCREEN_OFF, EventType.SHUTDOWN, EventType.STARTUP -> {
+            EventType.SCREEN_OFF,
+            EventType.SHUTDOWN,
+            EventType.STARTUP -> {
                 resumed.clear()
                 awaitingStop.clear()
             }
@@ -46,11 +57,17 @@ class ForegroundTracker(private val launchers: Set<String> = emptySet()) {
         get() = resumed.entries.groupBy({ it.key.pkg }, { it.value }).mapValues { it.value.max() }
 
     /** The most recently resumed app. */
-    val focused: String? get() = resumed.maxByOrNull { it.value }?.key?.pkg
+    val focused: String?
+        get() = resumed.maxByOrNull { it.value }?.key?.pkg
 }
 
 /** Focused milliseconds per app between [from] and [to]. Only one app counts at a time. */
-fun usageTotals(events: List<AppEvent>, from: Long, to: Long, launchers: Set<String> = emptySet()): Map<String, Long> {
+fun usageTotals(
+    events: List<AppEvent>,
+    from: Long,
+    to: Long,
+    launchers: Set<String> = emptySet(),
+): Map<String, Long> {
     val tracker = ForegroundTracker(launchers)
     val totals = HashMap<String, Long>()
     var since = from

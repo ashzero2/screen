@@ -6,10 +6,15 @@ plugins {
 }
 
 // The release key lives outside the repo. Without it the release build is simply left unsigned.
-val signing = Properties().apply {
-    val file = File(System.getenv("DOORKEEP_SIGNING") ?: "${System.getProperty("user.home")}/.doorkeep/signing.properties")
-    if (file.exists()) file.inputStream().use(::load)
-}
+val signing =
+    Properties().apply {
+        val file =
+            File(
+                System.getenv("DOORKEEP_SIGNING")
+                    ?: "${System.getProperty("user.home")}/.doorkeep/signing.properties"
+            )
+        if (file.exists()) file.inputStream().use(::load)
+    }
 
 android {
     namespace = "io.github.ashzero2.doorkeep"
@@ -26,12 +31,13 @@ android {
     sourceSets["main"].assets.directories.add("../art")
     androidResources { ignoreAssetsPattern = "*.svg" }
     signingConfigs {
-        if (!signing.isEmpty) create("release") {
-            storeFile = file(signing.getProperty("storeFile"))
-            storePassword = signing.getProperty("password")
-            keyAlias = "doorkeep"
-            keyPassword = signing.getProperty("password")
-        }
+        if (!signing.isEmpty)
+            create("release") {
+                storeFile = file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("password")
+                keyAlias = "doorkeep"
+                keyPassword = signing.getProperty("password")
+            }
     }
     // Google's encrypted list of dependencies: F-Droid refuses apps that carry it.
     dependenciesInfo { includeInApk = false }

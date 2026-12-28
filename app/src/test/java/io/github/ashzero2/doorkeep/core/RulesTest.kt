@@ -1,23 +1,26 @@
 package io.github.ashzero2.doorkeep.core
 
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.DayOfWeek
-import java.time.LocalDateTime
-import java.time.LocalTime
 
 class RulesTest {
     private val noon = LocalDateTime.of(2026, 12, 26, 12, 0)
     private val start = Now(wall = 1_000_000, elapsed = 5_000, boot = 1, local = noon)
     private val state = State(limits = mapOf("a" to Limit(opens = 2, minutes = 5)))
-    private fun Now.plus(ms: Long) = copy(wall = wall + ms, elapsed = elapsed + ms, local = local.plusNanos(ms * 1_000_000))
+
+    private fun Now.plus(ms: Long) =
+        copy(wall = wall + ms, elapsed = elapsed + ms, local = local.plusNanos(ms * 1_000_000))
 
     @Test fun unlistedAppIsAllowed() = assertEquals(Decision.Allow, decide("other", state, start))
 
-    @Test fun sessionRunsThenPausesThenBlocks() {
+    @Test
+    fun sessionRunsThenPausesThenBlocks() {
         assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", state, start))
         val once = openApp("a", state, start)
         assertEquals(Decision.Allow, decide("a", once, start.plus(299_999)))
@@ -27,36 +30,46 @@ class RulesTest {
         assertEquals(Decision.Block(null), decide("a", twice, later.plus(300_000)))
     }
 
-    @Test fun doubleTapSpendsOneOpen() {
+    @Test
+    fun doubleTapSpendsOneOpen() {
         val once = openApp("a", state, start)
         assertSame(once, openApp("a", once, start))
     }
 
-    @Test fun opensResetNextDay() {
+    @Test
+    fun opensResetNextDay() {
         val once = openApp("a", state, start)
         assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", once, start.plus(24 * 3_600_000L)))
     }
 
-    @Test fun noOpensLeftEndsAtMidnight() {
+    @Test
+    fun noOpensLeftEndsAtMidnight() {
         val late = start.copy(local = LocalDateTime.of(2026, 12, 31, 23, 50))
         val spent = state.copy(opensDay = late.local.toLocalDate(), opens = mapOf("a" to 2))
         assertEquals(Decision.Block(null), decide("a", spent, late.plus(599_999)))
         assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", spent, late.plus(600_000)))
     }
 
-    @Test fun sessionAcrossMidnightRunsOnAndCountsForTheOldDay() {
+    @Test
+    fun sessionAcrossMidnightRunsOnAndCountsForTheOldDay() {
         val late = start.copy(local = LocalDateTime.of(2026, 12, 26, 23, 58))
         val open = openApp("a", state, late)
         assertEquals(Decision.Allow, decide("a", open, late.plus(299_999)))
         assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", open, late.plus(300_000)))
     }
 
-    @Test fun firstOpenOfTheDayClearsYesterdaysCounts() {
-        val old = state.copy(opensDay = noon.toLocalDate().minusDays(1), opens = mapOf("a" to 2, "b" to 9))
+    @Test
+    fun firstOpenOfTheDayClearsYesterdaysCounts() {
+        val old =
+            state.copy(
+                opensDay = noon.toLocalDate().minusDays(1),
+                opens = mapOf("a" to 2, "b" to 9),
+            )
         assertEquals(mapOf("a" to 1), openApp("a", old, start).opens)
     }
 
-    @Test fun appsKeepTheirOwnLimits() {
+    @Test
+    fun appsKeepTheirOwnLimits() {
         val two = State(limits = mapOf("a" to Limit(1, 5), "b" to Limit(3, 10)))
         val s = openApp("a", two, start)
         assertEquals(Decision.Block(null), decide("a", s, start.plus(300_000)))
@@ -65,81 +78,119 @@ class RulesTest {
     }
 
     private val tomorrow = start.plus(24 * 3_600_000L)
+
     private fun State.limit(now: Now) = limitsOn(now.local.toLocalDate())["a"]
 
-    @Test fun stricterLimitStartsNow() {
+    @Test
+    fun stricterLimitStartsNow() {
         val s = changeLimit("a", Limit(1, 5), openApp("a", state, start), start)
         assertEquals(Limit(1, 5), s.limit(start))
         assertEquals(emptyMap<String, Later>(), s.later)
     }
 
-    @Test fun looserLimitWaitsOnceTheAppWasOpened() {
+    @Test
+    fun looserLimitWaitsOnceTheAppWasOpened() {
         val s = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
         assertEquals(Limit(2, 5), s.limit(start))
         assertEquals(Limit(9, 5), s.limit(tomorrow))
         assertEquals(Decision.Pause(0, Limit(9, 5)), decide("a", s, tomorrow))
     }
 
-    @Test fun fewerOpensButLongerSessionsCountsAsLooser() =
+    @Test
+    fun fewerOpensButLongerSessionsCountsAsLooser() =
         assertTrue(mustWait("a", Limit(1, 60), openApp("a", state, start), start))
 
-    @Test fun looserLimitStartsNowIfTheAppIsUnopenedToday() =
+    @Test
+    fun looserLimitStartsNowIfTheAppIsUnopenedToday() =
         assertEquals(Limit(9, 5), changeLimit("a", Limit(9, 5), state, start).limit(start))
 
-    @Test fun removingALimitWaitsToo() {
+    @Test
+    fun removingALimitWaitsToo() {
         val s = changeLimit("a", null, openApp("a", state, start), start)
         assertEquals(Limit(2, 5), s.limit(start))
         assertEquals(Decision.Allow, decide("a", s, tomorrow))
     }
 
-    @Test fun savingTheCurrentLimitCancelsAWaitingChange() {
+    @Test
+    fun savingTheCurrentLimitCancelsAWaitingChange() {
         val waiting = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
         assertEquals(Limit(2, 5), changeLimit("a", Limit(2, 5), waiting, start).limit(tomorrow))
     }
 
-    @Test fun changingOneAppKeepsAnotherAppsDueChange() {
+    @Test
+    fun changingOneAppKeepsAnotherAppsDueChange() {
         val waiting = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
         val s = changeLimit("b", Limit(1, 1), waiting, tomorrow)
-        assertEquals(mapOf("a" to Limit(9, 5), "b" to Limit(1, 1)), s.limitsOn(tomorrow.local.toLocalDate()))
+        assertEquals(
+            mapOf("a" to Limit(9, 5), "b" to Limit(1, 1)),
+            s.limitsOn(tomorrow.local.toLocalDate()),
+        )
     }
 
-    @Test fun blockNowOverridesRunningSession() {
+    @Test
+    fun blockNowOverridesRunningSession() {
         val s = closeFor(1, null, openApp("a", state, start), start)
         assertEquals(0, (decide("a", s, start) as Decision.Block).by!!.mode)
         assertEquals(Decision.Allow, decide("other", s, start))
         assertEquals(Decision.Allow, decide("a", s, start.plus(60_000)))
     }
 
-    @Test fun removingALimitDoesNotEscapeBlockNow() {
+    @Test
+    fun removingALimitDoesNotEscapeBlockNow() {
         val s = changeLimit("a", null, closeFor(1, null, state, start), start)
         assertTrue(decide("a", s, start) is Decision.Block)
         assertEquals(Decision.Allow, decide("a", s, start.plus(60_000)))
     }
 
-    @Test fun aSecondShorterBlockDoesNotShortenTheFirst() {
+    @Test
+    fun aSecondShorterBlockDoesNotShortenTheFirst() {
         val s = closeFor(1, null, closeFor(30, null, state, start), start)
         assertTrue(decide("a", s, start.plus(29 * 60_000)) is Decision.Block)
     }
 
-    @Test fun changingTheClockDoesNotShortenBlockNow() {
+    @Test
+    fun changingTheClockDoesNotShortenBlockNow() {
         val d = Deadline.after(start, 60_000)
-        val moved = start.copy(wall = start.wall + 86_400_000, local = noon.plusDays(1), elapsed = start.elapsed + 1_000)
+        val moved =
+            start.copy(
+                wall = start.wall + 86_400_000,
+                local = noon.plusDays(1),
+                elapsed = start.elapsed + 1_000,
+            )
         assertEquals(59_000, d.remaining(moved))
     }
 
-    @Test fun deadlineUsesWallClockAfterReboot() {
+    @Test
+    fun deadlineUsesWallClockAfterReboot() {
         val d = Deadline.after(start, 60_000)
-        assertEquals(40_000, d.remaining(start.copy(wall = start.wall + 20_000, elapsed = 100, boot = 2)))
+        assertEquals(
+            40_000,
+            d.remaining(start.copy(wall = start.wall + 20_000, elapsed = 100, boot = 2)),
+        )
     }
 
     // 2026-12-26 is a Saturday, so the next Monday is the 28th.
     private val weekdays = DayOfWeek.entries.take(5).toSet()
-    private val work = Mode(1, "Work", setOf("a", "x"), weekdays, LocalTime.of(9, 0), LocalTime.of(17, 30))
-    private val sleep = Mode(4, "Sleep", setOf("a"), setOf(DayOfWeek.FRIDAY), LocalTime.of(22, 0), LocalTime.of(6, 0))
-    private fun at(day: Int, hour: Int, minute: Int = 0) = start.copy(local = LocalDateTime.of(2026, 12, day, hour, minute))
-    private fun closedBy(pkg: String, s: State, now: Now) = (decide(pkg, s, now) as? Decision.Block)?.by?.name
+    private val work =
+        Mode(1, "Work", setOf("a", "x"), weekdays, LocalTime.of(9, 0), LocalTime.of(17, 30))
+    private val sleep =
+        Mode(
+            4,
+            "Sleep",
+            setOf("a"),
+            setOf(DayOfWeek.FRIDAY),
+            LocalTime.of(22, 0),
+            LocalTime.of(6, 0),
+        )
 
-    @Test fun modeClosesItsAppsOnItsDays() {
+    private fun at(day: Int, hour: Int, minute: Int = 0) =
+        start.copy(local = LocalDateTime.of(2026, 12, day, hour, minute))
+
+    private fun closedBy(pkg: String, s: State, now: Now) =
+        (decide(pkg, s, now) as? Decision.Block)?.by?.name
+
+    @Test
+    fun modeClosesItsAppsOnItsDays() {
         val s = state.copy(modes = mapOf(1 to work))
         assertEquals("Work", closedBy("x", s, at(28, 9)))
         assertNull(closedBy("x", s, at(28, 8, 59)))
@@ -148,7 +199,8 @@ class RulesTest {
         assertNull(closedBy("other", s, at(28, 9)))
     }
 
-    @Test fun overnightModeBelongsToTheDayItStarts() {
+    @Test
+    fun overnightModeBelongsToTheDayItStarts() {
         assertEquals(at(26, 6).local, sleep.endOfRunAt(at(25, 23).local))
         assertEquals(at(26, 6).local, sleep.endOfRunAt(at(26, 5, 59).local))
         assertEquals(at(25, 22).local to at(26, 6).local, sleep.runAt(at(26, 5, 59).local))
@@ -157,54 +209,90 @@ class RulesTest {
         assertNull(sleep.endOfRunAt(at(25, 5).local))
     }
 
-    @Test fun sameStartAndEndLastsAWholeDay() {
+    @Test
+    fun sameStartAndEndLastsAWholeDay() {
         val all = sleep.copy(start = LocalTime.MIDNIGHT, end = LocalTime.MIDNIGHT)
         assertEquals(at(26, 0).local, all.endOfRunAt(at(25, 23, 59).local))
         assertNull(all.endOfRunAt(at(26, 0).local))
     }
 
-    @Test fun modeWithoutDaysOnlyRunsWhenStarted() {
+    @Test
+    fun modeWithoutDaysOnlyRunsWhenStarted() {
         val study = work.copy(days = emptySet())
         val s = State(modes = mapOf(1 to study))
         assertEquals(Decision.Allow, decide("x", s, at(28, 12)))
         assertEquals("Work", closedBy("x", closeFor(15, study, s, at(28, 12)), at(28, 12)))
     }
 
-    @Test fun theLongestClosureIsNamed() {
-        val s = State(modes = mapOf(1 to work, 2 to work.copy(id = 2, name = "Late", end = LocalTime.of(20, 0))))
+    @Test
+    fun theLongestClosureIsNamed() {
+        val s =
+            State(
+                modes =
+                    mapOf(
+                        1 to work,
+                        2 to work.copy(id = 2, name = "Late", end = LocalTime.of(20, 0)),
+                    )
+            )
         assertEquals("Late", closedBy("x", s, at(28, 12)))
     }
 
-    @Test fun usedUpOpensOutlastAModeThatEndsToday() {
-        val s = state.copy(modes = mapOf(1 to work), opensDay = at(28, 12).local.toLocalDate(), opens = mapOf("a" to 2))
+    @Test
+    fun usedUpOpensOutlastAModeThatEndsToday() {
+        val s =
+            state.copy(
+                modes = mapOf(1 to work),
+                opensDay = at(28, 12).local.toLocalDate(),
+                opens = mapOf("a" to 2),
+            )
         assertEquals(Decision.Block(null), decide("a", s, at(28, 12)))
     }
 
-    @Test fun looseningARunningModeWaitsUntilItEnds() {
+    @Test
+    fun looseningARunningModeWaitsUntilItEnds() {
         val s = State(modes = mapOf(4 to sleep))
-        for (to in listOf(null, sleep.copy(apps = setOf("b")), sleep.copy(end = LocalTime.of(5, 0)), sleep.copy(days = emptySet()))) {
+        for (to in
+            listOf(
+                null,
+                sleep.copy(apps = setOf("b")),
+                sleep.copy(end = LocalTime.of(5, 0)),
+                sleep.copy(days = emptySet()),
+            )) {
             val changed = changeMode(4, to, s, at(25, 23))
             assertEquals("Sleep", closedBy("a", changed, at(26, 5, 59)))
             assertEquals(to, changed.modesAt(at(26, 6).local)[4])
         }
     }
 
-    @Test fun tighteningARunningModeStartsNow() {
-        val s = changeMode(4, sleep.copy(apps = setOf("a", "b"), end = LocalTime.of(7, 0)), State(modes = mapOf(4 to sleep)), at(25, 23))
+    @Test
+    fun tighteningARunningModeStartsNow() {
+        val s =
+            changeMode(
+                4,
+                sleep.copy(apps = setOf("a", "b"), end = LocalTime.of(7, 0)),
+                State(modes = mapOf(4 to sleep)),
+                at(25, 23),
+            )
         assertEquals("Sleep", closedBy("b", s, at(25, 23)))
         assertEquals("Sleep", closedBy("a", s, at(26, 6, 30)))
     }
 
-    @Test fun aModeThatIsOffCanChangeAtOnce() =
-        assertEquals(emptyMap<Int, Mode>(), changeMode(1, null, State(modes = mapOf(1 to work)), at(28, 8)).modes)
+    @Test
+    fun aModeThatIsOffCanChangeAtOnce() =
+        assertEquals(
+            emptyMap<Int, Mode>(),
+            changeMode(1, null, State(modes = mapOf(1 to work)), at(28, 8)).modes,
+        )
 
-    @Test fun editingAModeDoesNotFreeAppsItWasStartedFor() {
+    @Test
+    fun editingAModeDoesNotFreeAppsItWasStartedFor() {
         val study = work.copy(days = emptySet())
         val started = closeFor(30, study, State(modes = mapOf(1 to study)), at(28, 12))
         assertEquals("Work", closedBy("x", changeMode(1, null, started, at(28, 12)), at(28, 12)))
     }
 
-    @Test fun passOpensOneAppForAFewMinutes() {
+    @Test
+    fun passOpensOneAppForAFewMinutes() {
         val now = at(28, 12)
         val s = usePass("a", state.copy(modes = mapOf(1 to work)), now)
         assertEquals(1, s.passesLeft(now))
@@ -214,42 +302,57 @@ class RulesTest {
         assertEquals(0, s.opensUsed("a", now))
     }
 
-    @Test fun passesRunOutAndComeBackTheNextDay() {
+    @Test
+    fun passesRunOutAndComeBackTheNextDay() {
         val s = State(modes = mapOf(1 to work))
         val both = usePass("x", usePass("a", s, at(28, 12)), at(28, 12))
         val later = at(28, 12).plus(300_000)
         assertSame(both, usePass("a", both, later))
         assertEquals(PASSES_A_DAY, both.passesLeft(at(29, 12)))
-        assertEquals(1, usePass("a", both, at(29, 12).copy(elapsed = 90_000_000)).passesLeft(at(29, 12)))
+        assertEquals(
+            1,
+            usePass("a", both, at(29, 12).copy(elapsed = 90_000_000)).passesLeft(at(29, 12)),
+        )
     }
 
-    @Test fun passIsNotSpentOnAnAppThatIsOpenOrOnPause() {
+    @Test
+    fun passIsNotSpentOnAnAppThatIsOpenOrOnPause() {
         assertSame(state, usePass("a", state, start))
         val used = usePass("a", closeFor(30, null, state, start), start)
         assertSame(used, usePass("a", used, start))
     }
 
-    @Test fun passWorksWhenOpensAreUsedUp() {
+    @Test
+    fun passWorksWhenOpensAreUsedUp() {
         val spent = state.copy(opensDay = noon.toLocalDate(), opens = mapOf("a" to 2))
         assertEquals(Decision.Allow, decide("a", usePass("a", spent, start), start))
     }
 
-    @Test fun leavingCountsForTodayOnly() {
+    @Test
+    fun leavingCountsForTodayOnly() {
         val s = leaveApp(leaveApp(state, start), start)
         assertEquals(2, s.leftToday(start))
         assertEquals(0, s.leftToday(tomorrow))
         assertEquals(1, leaveApp(s, tomorrow).leftToday(tomorrow))
     }
 
-    @Test fun restoringReplacesLimitsAndModes() {
-        val s = restore(State(limits = mapOf("b" to Limit(1, 1)), modes = mapOf(4 to sleep)), state.copy(modes = mapOf(1 to work)), start)
+    @Test
+    fun restoringReplacesLimitsAndModes() {
+        val s =
+            restore(
+                State(limits = mapOf("b" to Limit(1, 1)), modes = mapOf(4 to sleep)),
+                state.copy(modes = mapOf(1 to work)),
+                start,
+            )
         assertEquals(mapOf("b" to Limit(1, 1)), s.limits)
         assertEquals(mapOf(4 to sleep), s.modes)
     }
 
-    @Test fun restoringALooserBackupDoesNotOpenWhatIsClosed() {
+    @Test
+    fun restoringALooserBackupDoesNotOpenWhatIsClosed() {
         val now = at(28, 12)
-        val used = openApp("b", State(limits = mapOf("b" to Limit(1, 5)), modes = mapOf(1 to work)), now)
+        val used =
+            openApp("b", State(limits = mapOf("b" to Limit(1, 5)), modes = mapOf(1 to work)), now)
         val s = restore(State(limits = mapOf("b" to Limit(50, 60))), used, now)
         assertEquals("Work", closedBy("x", s, now))
         assertEquals(Limit(1, 5), s.limitsOn(now.local.toLocalDate())["b"])
@@ -258,52 +361,77 @@ class RulesTest {
     }
 
     private val daily = State(limits = mapOf("a" to Limit(0, 30)))
-    private fun spend(minutes: Int, s: State, now: Now) = addSpent(mapOf("a" to minutes * 60_000L), s, now)
 
-    @Test fun dailyTotalAsksThenClosesWhenUsedUp() {
+    private fun spend(minutes: Int, s: State, now: Now) =
+        addSpent(mapOf("a" to minutes * 60_000L), s, now)
+
+    @Test
+    fun dailyTotalAsksThenClosesWhenUsedUp() {
         assertEquals(Decision.Pause(0, Limit(0, 30)), decide("a", daily, start))
         val open = openApp("a", daily, start)
         assertEquals(Decision.Allow, decide("a", spend(29, open, start), start.plus(29 * 60_000L)))
-        assertEquals(Decision.Block(null), decide("a", spend(30, open, start), start.plus(30 * 60_000L)))
+        assertEquals(
+            Decision.Block(null),
+            decide("a", spend(30, open, start), start.plus(30 * 60_000L)),
+        )
     }
 
-    @Test fun dailyTotalCountsOnlyTimeInTheApp() {
+    @Test
+    fun dailyTotalCountsOnlyTimeInTheApp() {
         val open = spend(10, openApp("a", daily, start), start)
         assertEquals(20 * 60_000L, open.timeLeft("a", start.plus(3 * 3_600_000L)))
-        assertEquals(Decision.Pause(1, Limit(0, 30)), decide("a", endSession("a", open), start.plus(3 * 3_600_000L)))
+        assertEquals(
+            Decision.Pause(1, Limit(0, 30)),
+            decide("a", endSession("a", open), start.plus(3 * 3_600_000L)),
+        )
     }
 
-    @Test fun dailyTotalResetsNextDay() {
+    @Test
+    fun dailyTotalResetsNextDay() {
         val used = spend(30, openApp("a", daily, start), start)
-        assertEquals(Decision.Pause(0, Limit(0, 30)), decide("a", endSession("a", used), start.plus(24 * 3_600_000L)))
+        assertEquals(
+            Decision.Pause(0, Limit(0, 30)),
+            decide("a", endSession("a", used), start.plus(24 * 3_600_000L)),
+        )
     }
 
-    @Test fun timeSpentCarriesOverWhenTheLimitChangesKind() {
-        val used = spend(10, openApp("a", state, start), start) // 2 opens of 5 minutes, so 10 in all
+    @Test
+    fun timeSpentCarriesOverWhenTheLimitChangesKind() {
+        val used =
+            spend(10, openApp("a", state, start), start) // 2 opens of 5 minutes, so 10 in all
         val changed = changeLimit("a", Limit(0, 10), endSession("a", used), start)
         assertEquals(Decision.Block(null), decide("a", changed, start))
     }
 
-    @Test fun switchingKindOnlyWaitsWhenItAllowsMoreTime() {
+    @Test
+    fun switchingKindOnlyWaitsWhenItAllowsMoreTime() {
         val used = openApp("a", state, start)
         assertEquals(false, mustWait("a", Limit(0, 10), used, start))
         assertTrue(mustWait("a", Limit(0, 11), used, start))
     }
 
-    @Test fun timeLeftFollowsTheSessionOrThePass() {
+    @Test
+    fun timeLeftFollowsTheSessionOrThePass() {
         assertNull(state.timeLeft("a", start))
         assertEquals(240_000L, openApp("a", state, start).timeLeft("a", start.plus(60_000)))
     }
 
-    @Test fun waitCanGrowWithEveryOpen() {
+    @Test
+    fun waitCanGrowWithEveryOpen() {
         val growing = state.copy(limits = mapOf("a" to Limit(10, 5)), wait = WAIT_GROWS)
         assertEquals(3, growing.waitFor("a", start))
         assertEquals(6, openApp("a", growing, start).waitFor("a", start))
-        assertEquals(15, growing.copy(opensDay = noon.toLocalDate(), opens = mapOf("a" to 9)).waitFor("a", start))
+        assertEquals(
+            15,
+            growing
+                .copy(opensDay = noon.toLocalDate(), opens = mapOf("a" to 9))
+                .waitFor("a", start),
+        )
         assertEquals(5, state.waitFor("a", start))
     }
 
-    @Test fun savingsAreNeverNegative() {
+    @Test
+    fun savingsAreNeverNegative() {
         val hour = 3_600_000L
         assertEquals(7 * hour / 2, savedAWeek(mapOf("a" to hour, "b" to hour / 10), Limit(0, 30)))
     }
