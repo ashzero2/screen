@@ -6,6 +6,7 @@ import io.github.ashzero2.doorkeep.core.LaterMode
 import io.github.ashzero2.doorkeep.core.Limit
 import io.github.ashzero2.doorkeep.core.Mode
 import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.Request
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.Timed
 import io.github.ashzero2.doorkeep.core.WAIT_GROWS
@@ -85,6 +86,10 @@ class StateJsonTest {
                 opens = mapOf("a" to 4),
                 grants = mapOf("a" to Deadline(1, 2, 3)),
                 passesUsed = 1,
+                request = Request("a", Deadline(1, 2, 3), Deadline(7, 8, 9)),
+                requestsUsed = 2,
+                requestWait = 5,
+                undo = mapOf("a" to Deadline(2, 3, 4)),
                 left = 6,
                 spent = mapOf("a" to 90_000L),
                 wait = WAIT_GROWS,
@@ -113,6 +118,9 @@ class StateJsonTest {
                         "spent",
                         "wait",
                         "warn",
+                        "requestsUsed",
+                        "requestWait",
+                        "undo",
                     )
                     .forEach(::remove)
             }

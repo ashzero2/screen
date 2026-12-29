@@ -6,6 +6,8 @@ import io.github.ashzero2.doorkeep.core.LaterMode
 import io.github.ashzero2.doorkeep.core.Limit
 import io.github.ashzero2.doorkeep.core.Mode
 import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.REQUEST_STEPS
+import io.github.ashzero2.doorkeep.core.Request
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.Timed
 import io.github.ashzero2.doorkeep.core.WAIT_GROWS
@@ -79,6 +81,18 @@ fun State.toJson(): JSONObject =
             JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } },
         )
         put("passesUsed", passesUsed)
+        request?.let {
+            put(
+                "request",
+                JSONObject()
+                    .put("pkg", it.pkg)
+                    .put("ready", it.ready.toJson())
+                    .put("expires", it.expires.toJson()),
+            )
+        }
+        put("requestsUsed", requestsUsed)
+        put("requestWait", requestWait)
+        put("undo", JSONObject().also { o -> undo.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } })
         put("left", left)
         put("spent", JSONObject(spent))
         put("wait", wait)
@@ -145,6 +159,17 @@ fun JSONObject.toState(): State {
         opens = getJSONObject("opens").let { o -> o.toMap(o::getInt) },
         grants = getJSONObject("grants").deadlines(),
         passesUsed = optInt("passesUsed"),
+        request =
+            optJSONObject("request")?.let {
+                Request(
+                    it.getString("pkg"),
+                    it.getJSONObject("ready").toDeadline(),
+                    it.getJSONObject("expires").toDeadline(),
+                )
+            },
+        requestsUsed = optInt("requestsUsed"),
+        requestWait = optInt("requestWait", REQUEST_STEPS.first()),
+        undo = optJSONObject("undo")?.deadlines().orEmpty(),
         left = optInt("left"),
         passes = optJSONObject("passes")?.deadlines().orEmpty(),
         spent = optJSONObject("spent")?.let { o -> o.toMap(o::getLong) }.orEmpty(),
@@ -167,6 +192,7 @@ fun State.toBackup(now: Now): String =
             modes = modesAt(now.local),
             wait = wait,
             warn = warn,
+            requestWait = requestWait,
         )
         .toJson()
         .put("backup", "doorkeep")
@@ -183,6 +209,7 @@ fun readBackup(text: String, never: Set<String>): State {
     require(
         s.wait in WAIT_GROWS..60 &&
             s.warn in 0..60 &&
+            (s.requestWait == 0 || s.requestWait in REQUEST_STEPS) &&
             s.limits.values.all { it.opens >= 0 && it.minutes > 0 } &&
             s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }
     ) {
@@ -196,6 +223,7 @@ fun readBackup(text: String, never: Set<String>): State {
                 .filterValues { it.apps.isNotEmpty() },
         wait = s.wait,
         warn = s.warn,
+        requestWait = s.requestWait,
     )
 }
 

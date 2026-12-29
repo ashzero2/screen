@@ -1,5 +1,6 @@
 package io.github.ashzero2.doorkeep
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -26,6 +27,7 @@ import io.github.ashzero2.doorkeep.core.AppEvent
 import io.github.ashzero2.doorkeep.core.Decision
 import io.github.ashzero2.doorkeep.core.ForegroundTracker
 import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.READY_MINUTES
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.addSpent
 import io.github.ashzero2.doorkeep.core.decide
@@ -117,6 +119,7 @@ class BlockerService : Service() {
         resources.getFont(R.font.familjen_grotesk)
         resources.getFont(R.font.atkinson_hyperlegible_next)
         reportGap()
+        watchRequest()
         resetTracker()
         if (getSystemService(PowerManager::class.java).isInteractive) restartPolling()
     }
@@ -126,6 +129,7 @@ class BlockerService : Service() {
     override fun onDestroy() {
         running = null
         unregisterReceiver(phone)
+        getSystemService(AlarmManager::class.java).cancel(requestReady)
         thread.quitSafely()
         main.post { hideOverlay() }
         super.onDestroy()
@@ -252,6 +256,70 @@ class BlockerService : Service() {
                 .build(),
         )
         EventLog.add(this, "NOTICE $pkg ${left / 1000}s left")
+    }
+
+    private val requestReady = AlarmManager.OnAlarmListener { notifyReady() }
+
+    /**
+     * Sets the alarm for the app the user is waiting for, or clears it. An alarm still rings when
+     * the screen is off, and polling doesn't run then.
+     */
+    fun watchRequest() {
+        val alarms = getSystemService(AlarmManager::class.java)
+        alarms.cancel(requestReady)
+        getSystemService(NotificationManager::class.java).cancel(NOTICE_READY)
+        val now = now(this)
+        val left = Store.state(this).request?.ready?.remaining(now) ?: return
+        if (left > 0)
+            alarms.setExact(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                now.elapsed + left,
+                "request",
+                requestReady,
+                main,
+            )
+    }
+
+    private fun notifyReady() {
+        val now = now(this)
+        val state = Store.state(this)
+        val request = state.request?.takeIf { it.expires.remaining(now) > 0 } ?: return
+        if (request.ready.remaining(now) > 0) return watchRequest()
+        // It may have opened by itself, at midnight or when a mode ended.
+        if (decide(request.pkg, state, now) !is Decision.Block) return
+        // Someone looking at the door can already see that it is ready.
+        val doorIsUp = overlay != null || BlockActivity.current != null
+        if (doorIsUp && getSystemService(PowerManager::class.java).isInteractive) return
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                "ready",
+                getString(R.string.ready_channel),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+        )
+        val open =
+            packageManager.getLaunchIntentForPackage(request.pkg)?.let {
+                PendingIntent.getActivity(this, 1, it, PendingIntent.FLAG_IMMUTABLE or UPDATE)
+            }
+        manager.notify(
+            NOTICE_READY,
+            Notification.Builder(this, "ready")
+                .setSmallIcon(R.drawable.ic_status)
+                .setContentTitle(getString(R.string.request_ready, appLabel(this, request.pkg)))
+                .setContentText(
+                    resources.getQuantityString(
+                        R.plurals.request_ready_body,
+                        READY_MINUTES,
+                        READY_MINUTES,
+                    )
+                )
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setTimeoutAfter(request.expires.remaining(now))
+                .build(),
+        )
+        EventLog.add(this, "READY ${request.pkg}")
     }
 
     /**
@@ -482,6 +550,8 @@ class BlockerService : Service() {
         private const val HEALTH_MS = 15_000L
         private const val AWAY_MS = 60_000L
         private const val SAVE_MS = 15_000L
+        private const val NOTICE_READY = 4
+        private const val UPDATE = PendingIntent.FLAG_UPDATE_CURRENT
 
         @Volatile var running: BlockerService? = null
 

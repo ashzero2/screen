@@ -1,6 +1,7 @@
 package io.github.ashzero2.doorkeep
 
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -73,13 +74,24 @@ class BlockView(
         val art: Int,
         val title: String,
         val body: String,
-        val open: String?,
+        /** The second button: what it says and what it does. */
+        val other: Pair<String, Action>? = null,
         val leave: Int = R.string.leave,
-        val pass: String? = null,
+        /** The title counts down to this app being ready. */
+        val counting: Boolean = false,
         val wait: Int = 0,
         val bar: Bar? = null,
         val reason: Pair<String, String>? = null,
     )
+
+    private enum class Action {
+        OPEN,
+        OFFER_PASS,
+        USE_PASS,
+        ASK,
+        STOP_ASKING,
+        OPEN_REQUESTED,
+    }
 
     /**
      * [part] of a bar cut into [pieces], with the times at its ends when it stands for a stretch of
@@ -94,8 +106,14 @@ class BlockView(
     private val name = appLabel(context, pkg)
     private var shown: Words? = null
     private var shownAt = 0L
+    /**
+     * When the words last changed, so a tap meant for the old button does nothing on the new one.
+     */
+    private var changedAt = 0L
     private var askingForPass = false
     private var openButton: Button? = null
+    private var heading: TextView? = null
+    private val notices = context.getSystemService(NotificationManager::class.java)
     private val wallpaper = Store.state(context).wallpaper
 
     private val refresh =
@@ -135,19 +153,23 @@ class BlockView(
                         else if (ended) timeUp(d) else pause(d))
                         .copy(wait = state.waitFor(pkg, now), reason = reason(state))
                 is Decision.Block ->
-                    if (askingForPass && state.passesLeft(now) > 0) pass(state, now)
-                    else closed(d.by, state, now)
+                    requested(state, now)
+                        ?: if (askingForPass && state.passesLeft(now) > 0) pass(state, now)
+                        else closed(d.by, state, now)
             }
         if (words != shown) {
             shown = words
+            changedAt = SystemClock.elapsedRealtime()
             openButton = null
             removeAllViews()
             addView(layout(words))
         }
+        if (words.counting) heading?.text = countdown(state, now)
         // Only the button changes while it counts down, so the rest of the screen stays still.
         openButton?.let { b ->
             val wait = secondsToWait()
-            val label = if (wait > 0) plural(R.plurals.open_wait, wait, wait) else words.open
+            val label =
+                if (wait > 0) plural(R.plurals.open_wait, wait, wait) else words.other?.first
             if (b.text != label) b.text = label
             b.isEnabled = wait == 0
             b.alpha = if (wait > 0) 0.6f else 1f
@@ -184,7 +206,7 @@ class BlockView(
             R.drawable.owl_peek,
             context.getString(R.string.pause_title, name),
             used + " " + plural(R.plurals.pause_left, left, left),
-            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes),
+            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes) to Action.OPEN,
             bar = opensBar(d.used, d.limit),
         )
     }
@@ -199,7 +221,7 @@ class BlockView(
                 durationText(context, left),
                 durationText(context, d.limit.minutes),
             ),
-            context.getString(R.string.open_app, name),
+            context.getString(R.string.open_app, name) to Action.OPEN,
             bar = Bar(state.spentOn(pkg, now) / (d.limit.minutes * 60_000f)),
         )
     }
@@ -210,7 +232,7 @@ class BlockView(
             R.drawable.owl_stand,
             plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
             plural(R.plurals.time_up_body, left, left, name),
-            plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes),
+            plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes) to Action.OPEN,
             bar = opensBar(d.used, d.limit),
         )
     }
@@ -234,12 +256,16 @@ class BlockView(
                         else context.getString(R.string.closed_mode, by.name)
             }
         val left = state.passesLeft(now)
+        val wait = state.requestMinutes(now)
         return Words(
             if (by == null) R.drawable.owl_sleep else R.drawable.owl_blocked,
             title,
             body,
-            null,
-            pass = if (left > 0) plural(R.plurals.pass_offer, left, left) else null,
+            when {
+                left > 0 -> plural(R.plurals.pass_offer, left, left) to Action.OFFER_PASS
+                wait > 0 -> plural(R.plurals.request_offer, wait, wait) to Action.ASK
+                else -> null
+            },
             // Whole minutes, so the screen isn't built again every second.
             bar =
                 by?.from?.let { from ->
@@ -261,10 +287,56 @@ class BlockView(
                 " " +
                 if (after == 0) context.getString(R.string.pass_last)
                 else plural(R.plurals.pass_after, after, after),
-            context.getString(R.string.pass_use),
+            context.getString(R.string.pass_use) to Action.USE_PASS,
             leave = R.string.pass_keep,
             reason = reason(state),
         )
+    }
+
+    /** The door while the user waits for this app, and once it is ready. */
+    private fun requested(state: State, now: Now): Words? {
+        val request = state.requestFor(pkg, now) ?: return null
+        if (request.ready.remaining(now) > 0)
+            return Words(
+                R.drawable.owl_stand,
+                "",
+                context.getString(
+                    if (notices.areNotificationsEnabled()) R.string.request_waiting
+                    else R.string.request_waiting_quiet,
+                    name,
+                ),
+                context.getString(R.string.request_stop) to Action.STOP_ASKING,
+                counting = true,
+            )
+        return Words(
+            R.drawable.owl_peek,
+            context.getString(R.string.request_ready, name),
+            plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES),
+            plural(R.plurals.open_for, PASS_MINUTES, PASS_MINUTES) to Action.OPEN_REQUESTED,
+            reason = reason(state),
+        )
+    }
+
+    private fun countdown(state: State, now: Now): String {
+        val seconds = ((state.request?.ready?.remaining(now) ?: 0) + 999) / 1_000
+        return context.getString(R.string.request_countdown, seconds / 60, seconds % 60)
+    }
+
+    private fun act(action: Action) {
+        // The door can appear, or change, under a finger that was busy. Don't let that tap spend
+        // anything.
+        val since = SystemClock.elapsedRealtime() - maxOf(shownAt, changedAt)
+        if (since <= STRAY_TAP_MS) return
+        when (action) {
+            Action.OPEN -> Store.open(context, pkg)
+            Action.USE_PASS -> Store.pass(context, pkg)
+            Action.OPEN_REQUESTED -> Store.openRequested(context, pkg)
+            Action.OFFER_PASS -> askingForPass = true
+            Action.ASK -> Store.ask(context, pkg)
+            Action.STOP_ASKING -> Store.stopAsking(context)
+        }
+        // Closes the door if that opened the app.
+        show()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -292,6 +364,7 @@ class BlockView(
             )
         content.addView(
             text(w.title, 36f, R.color.ink, R.font.familjen_grotesk, 600).apply {
+                heading = this
                 // Older Android versions scale large headings until single words no longer fit.
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize.coerceAtMost(dp(60).toFloat()))
                 letterSpacing = -0.02f
@@ -359,31 +432,13 @@ class BlockView(
                         show()
                     } else onLeave()
                 }
-            val open =
-                w.open
-                    ?.let {
-                        button(it, filled = false) {
-                            // The door can appear under a finger that was busy in the app. Don't
-                            // let that tap spend anything.
-                            if (SystemClock.elapsedRealtime() - shownAt > STRAY_TAP_MS) {
-                                if (askingForPass) Store.pass(context, pkg)
-                                else Store.open(context, pkg)
-                                onAllowed()
-                            }
-                        }
-                    }
-                    ?.also { openButton = it }
-                    ?: w.pass?.let {
-                        button(it, filled = false) {
-                            askingForPass = true
-                            shownAt = SystemClock.elapsedRealtime()
-                            show()
-                        }
-                    }
+            val other =
+                w.other?.let { (label, action) -> button(label, filled = false) { act(action) } }
+            if (w.wait > 0) openButton = other
             addView(
                 LinearLayout(context).apply {
                     orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                    listOfNotNull(leave, open).forEachIndexed { i, b ->
+                    listOfNotNull(leave, other).forEachIndexed { i, b ->
                         addView(
                             b,
                             (if (sideways) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)

@@ -49,6 +49,9 @@ class TestReceiver : BroadcastReceiver() {
                 // No wait unless a test asks for one, so the other scripts stay quick.
                 wait = intent.getIntExtra("wait", 0),
                 warn = intent.getIntExtra("warn", 2),
+                opensDay = now(context).local.toLocalDate(),
+                passesUsed = intent.getIntExtra("passesUsed", 0),
+                requestWait = intent.getIntExtra("requestWait", 1),
                 name = intent.getStringExtra("name").orEmpty(),
                 reason = intent.getStringExtra("reason").orEmpty(),
                 timed =

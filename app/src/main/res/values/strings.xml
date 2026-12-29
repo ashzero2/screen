@@ -55,6 +55,29 @@
     <string name="pass_use">Use one pass</string>
     <string name="pass_keep">Keep it closed</string>
 
+    <plurals name="request_offer">
+        <item quantity="one">I still need it (%d min wait)</item>
+        <item quantity="other">I still need it (%d min wait)</item>
+    </plurals>
+    <string name="request_countdown">Ready in %1$d:%2$02d</string>
+    <string name="request_waiting">No need to watch. Leave, and a notification will tell you when %1$s is ready.</string>
+    <string name="request_waiting_quiet">No need to watch. Leave, and open %1$s again when the time is up.</string>
+    <string name="request_stop">Never mind</string>
+    <string name="request_ready">%1$s is ready</string>
+    <plurals name="request_ready_body">
+        <item quantity="one">Still need it? You have %d minute to open it.</item>
+        <item quantity="other">Still need it? You have %d minutes to open it.</item>
+    </plurals>
+    <string name="ready_channel">App is ready</string>
+    <string name="request_title">When passes run out</string>
+    <string name="request_none">Stay closed</string>
+    <plurals name="request_wait">
+        <item quantity="one">Ask, then wait %d minute</item>
+        <item quantity="other">Ask, then wait %d minutes</item>
+    </plurals>
+    <string name="request_about">You get %1$d emergency passes a day. After that you can ask for a closed app, and it opens for %2$d minutes when the wait is over. The wait gets longer each time, up to 10 minutes.</string>
+    <string name="request_locked">Today’s passes are used, so you can only make this stricter until tomorrow.</string>
+
     <string name="back">Back</string>
     <string name="next">Continue</string>
     <string name="save">Save</string>
@@ -88,7 +111,12 @@
     <string name="limit_use">Use this limit</string>
     <string name="limit_waits">You’ve opened %1$s today, so a looser limit starts tomorrow.</string>
     <string name="limit_remove">Remove limit</string>
-    <string name="limit_remove_later">Remove limit from tomorrow</string>
+    <string name="limit_keep">Keep it</string>
+    <string name="remove_title">Remove the limit for %1$s?</string>
+    <string name="remove_body">%1$s will open without asking.</string>
+    <string name="remove_tonight_title">End the limit for %1$s tonight?</string>
+    <string name="remove_tonight_body">You’ve already opened %1$s today, so the limit stays until midnight. That way it can’t be undone in a weak moment.</string>
+    <string name="remove_tonight">End it tonight</string>
 
     <string name="find_row">Find %1$s, then turn it on:</string>
     <string name="open_settings">Open settings</string>
@@ -131,8 +159,8 @@
         <item quantity="one">%1$d of %2$d open used, %3$d min each.</item>
         <item quantity="other">%1$d of %2$d opens used, %3$d min each.</item>
     </plurals>
-    <string name="row_changes">New limit tomorrow.</string>
-    <string name="row_ends">Limit ends tomorrow.</string>
+    <string name="row_changes">New limit starts tomorrow.</string>
+    <string name="row_ends">Limit ends tonight.</string>
 
     <string name="home">Home</string>
     <string name="modes">Modes</string>
@@ -200,6 +228,7 @@
         <item quantity="one">You can’t cut this short, but you have %d emergency pass left today.</item>
         <item quantity="other">You can’t cut this short, but you have %d emergency passes left today.</item>
     </plurals>
+    <string name="close_can_ask">You can’t cut this short. Your emergency passes are used, but you can still ask for an app and wait.</string>
     <string name="close_no_passes">You can’t cut this short, and you have no emergency passes left today.</string>
     <string name="close_start">Close them now</string>
     <plurals name="minutes">

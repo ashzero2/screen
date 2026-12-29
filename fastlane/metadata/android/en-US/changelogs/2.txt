@@ -5,3 +5,5 @@
 * Set several apps at once, by opens or as a daily total, and type any number
 * A notice before time is up, and a short wait at the door
 * A new hand-drawn owl
+* Remove a limit with a clear button that says when it ends
+* Out of emergency passes? Ask for an app and wait a little

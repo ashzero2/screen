@@ -32,8 +32,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ashzero2.doorkeep.R
+import io.github.ashzero2.doorkeep.core.Now
+import io.github.ashzero2.doorkeep.core.PASSES_A_DAY
+import io.github.ashzero2.doorkeep.core.PASS_MINUTES
+import io.github.ashzero2.doorkeep.core.REQUEST_STEPS
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.WAIT_GROWS
+import io.github.ashzero2.doorkeep.core.requestWaitLocked
 
 /**
  * One thing blocking needs from Android. [info] says why. [hint] is what to look for on the next
@@ -52,6 +57,7 @@ class Need(
 @Composable
 fun SettingsScreen(
     state: State,
+    now: Now,
     needs: List<Need>,
     message: String?,
     version: String,
@@ -69,8 +75,13 @@ fun SettingsScreen(
         // Switching off and on again gives back the same time.
         var lastWait by rememberSaveable { mutableIntStateOf(State().wait) }
         var lastWarn by rememberSaveable { mutableIntStateOf(State().warn) }
+        var lastRequest by rememberSaveable { mutableIntStateOf(State().requestWait) }
+        if (state.requestWait != 0) lastRequest = state.requestWait
         if (state.wait != 0) lastWait = state.wait
         if (state.warn != 0) lastWarn = state.warn
+        // With the passes gone, an easier choice would be a way round the door.
+        val passesGone = state.passesLeft(now) <= 0
+        val requestLocked = { minutes: Int -> requestWaitLocked(minutes, state, now) }
         Title(stringResource(R.string.settings))
         // At the top, where it is on screen when the user comes back from choosing a file.
         if (message != null)
@@ -110,6 +121,22 @@ fun SettingsScreen(
             ) {
                 Toggle(state.warn != 0, R.string.warn_title) { on ->
                     set { it.copy(warn = if (on) lastWarn else 0) }
+                }
+            }
+            GroupRow(
+                R.drawable.ic_hourglass,
+                stringResource(R.string.request_title),
+                requestLabel(state.requestWait),
+                { asking = "request" },
+            ) {
+                Toggle(
+                    state.requestWait != 0,
+                    R.string.request_title,
+                    state.requestWait != 0 || !requestLocked(lastRequest),
+                ) { on ->
+                    // Switching it off couldn't be undone today, so say that first.
+                    if (passesGone) asking = "request"
+                    else set { it.copy(requestWait = if (on) lastRequest else 0) }
                 }
             }
         }
@@ -172,6 +199,19 @@ fun SettingsScreen(
                 ) { v ->
                     set { it.copy(warn = v) }
                 }
+            "request" ->
+                Options(
+                    R.string.request_title,
+                    listOf(0) + REQUEST_STEPS,
+                    state.requestWait,
+                    { requestLabel(it) },
+                    close,
+                    stringResource(R.string.request_about, PASSES_A_DAY, PASS_MINUTES) +
+                        if (passesGone) " " + stringResource(R.string.request_locked) else "",
+                    { !requestLocked(it) },
+                ) { v ->
+                    set { it.copy(requestWait = v) }
+                }
             "backup" ->
                 Actions(
                     R.string.backup,
@@ -194,9 +234,14 @@ fun SettingsScreen(
     }
 
 @Composable
-private fun Toggle(on: Boolean, label: Int, change: (Boolean) -> Unit) {
+private fun Toggle(
+    on: Boolean,
+    label: Int,
+    enabled: Boolean = true,
+    change: (Boolean) -> Unit,
+) {
     val name = stringResource(label)
-    Switch(on, change, Modifier.semantics { contentDescription = name })
+    Switch(on, change, Modifier.semantics { contentDescription = name }, enabled = enabled)
 }
 
 /** A few things to do, each with a line about it. */
@@ -245,6 +290,11 @@ private fun warnLabel(minutes: Int) =
     if (minutes == 0) stringResource(R.string.warn_none)
     else pluralStringResource(R.plurals.warn_before, minutes, minutes)
 
+@Composable
+private fun requestLabel(minutes: Int) =
+    if (minutes == 0) stringResource(R.string.request_none)
+    else pluralStringResource(R.plurals.request_wait, minutes, minutes)
+
 /** One choice from a few. Picking one is enough, so there is no button to confirm. */
 @Composable
 private fun Options(
@@ -253,6 +303,8 @@ private fun Options(
     now: Int,
     label: @Composable (Int) -> String,
     close: () -> Unit,
+    about: String = "",
+    allowed: (Int) -> Boolean = { true },
     pick: (Int) -> Unit,
 ) =
     AlertDialog(
@@ -261,10 +313,11 @@ private fun Options(
         title = { Text(stringResource(title), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(Modifier.selectableGroup().scrollable()) {
+                if (about.isNotEmpty()) Soft(about, Modifier.padding(bottom = 8.dp))
                 values.forEach { v ->
                     Row(
                         Modifier.fillMaxWidth()
-                            .selectable(v == now, role = Role.RadioButton) {
+                            .selectable(v == now, allowed(v), Role.RadioButton) {
                                 pick(v)
                                 close()
                             }
@@ -272,10 +325,12 @@ private fun Options(
                         Arrangement.spacedBy(12.dp),
                         Alignment.CenterVertically,
                     ) {
-                        RadioButton(v == now, null)
+                        RadioButton(v == now, null, enabled = allowed(v))
                         Text(
                             label(v),
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color =
+                                if (allowed(v)) MaterialTheme.colorScheme.onBackground
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }

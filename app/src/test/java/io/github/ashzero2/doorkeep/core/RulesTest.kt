@@ -435,4 +435,74 @@ class RulesTest {
         val hour = 3_600_000L
         assertEquals(7 * hour / 2, savedAWeek(mapOf("a" to hour, "b" to hour / 10), Limit(0, 30)))
     }
+
+    private val minute = 60_000L
+    private val outOfPasses =
+        closeFor(600, null, state, start).copy(opensDay = noon.toLocalDate(), passesUsed = 2)
+
+    @Test
+    fun requestOpensOnlyAfterTheWaitAndForAsLongAsAPass() {
+        val asked = askFor("a", outOfPasses, start)
+        assertSame(asked, openRequested("a", asked, start.plus(minute - 1)))
+        val ready = start.plus(minute)
+        val opened = openRequested("a", asked, ready)
+        assertEquals(Decision.Allow, decide("a", opened, ready.plus(5 * minute - 1)))
+        assertTrue(decide("a", opened, ready.plus(5 * minute)) is Decision.Block)
+        assertNull(opened.request)
+    }
+
+    @Test
+    fun requestNeedsAClosedAppAndNoPasses() {
+        val onePass = outOfPasses.copy(passesUsed = 1)
+        assertSame(onePass, askFor("a", onePass, start))
+        val notClosed = state.copy(opensDay = noon.toLocalDate(), passesUsed = 2)
+        assertSame(notClosed, askFor("a", notClosed, start))
+        val off = outOfPasses.copy(requestWait = 0)
+        assertSame(off, askFor("a", off, start))
+    }
+
+    @Test
+    fun requestsTakeLongerEachTimeAndResetNextDay() {
+        fun waits(s: State) = (0..4).map { s.copy(requestsUsed = it).requestMinutes(start) }
+        assertEquals(listOf(1, 2, 5, 10, 10), waits(outOfPasses))
+        assertEquals(listOf(5, 10, 10, 10, 10), waits(outOfPasses.copy(requestWait = 5)))
+        val used = outOfPasses.copy(requestsUsed = 3)
+        assertEquals(1, used.requestMinutes(start.plus(24 * 3_600_000L)))
+    }
+
+    @Test
+    fun changingYourMindIsFreeAndAnOldRequestRunsOut() {
+        val asked = askFor("a", outOfPasses, start)
+        assertEquals(1, stopAsking(asked).requestMinutes(start))
+        val late = start.plus(11 * minute)
+        assertNull(asked.requestFor("a", late))
+        assertSame(asked, openRequested("a", asked, late))
+    }
+
+    @Test
+    fun theWaitCantBeMadeEasierOnceThePassesAreGone() {
+        assertTrue(requestWaitLocked(1, outOfPasses.copy(requestWait = 0), start))
+        assertTrue(requestWaitLocked(1, outOfPasses.copy(requestWait = 5), start))
+        assertEquals(false, requestWaitLocked(0, outOfPasses, start))
+        assertEquals(false, requestWaitLocked(1, state.copy(requestWait = 0), start))
+        val strict = outOfPasses.copy(requestWait = 0)
+        assertEquals(0, restore(State(requestWait = 1), strict, start).requestWait)
+    }
+
+    @Test
+    fun aNewLimitCanBeUndoneForTenMinutes() {
+        val used = openApp("b", changeLimit("b", Limit(2, 5), state, start), start)
+        assertEquals(false, mustWait("b", null, used, start.plus(10 * minute - 1)))
+        assertTrue(mustWait("b", null, used, start.plus(10 * minute)))
+        // Editing an old limit doesn't make it new.
+        val edited = changeLimit("a", Limit(1, 5), openApp("a", state, start), start)
+        assertTrue(mustWait("a", null, edited, start))
+    }
+
+    @Test
+    fun aLimitThatEndsTonightCanBeKept() {
+        val ending = changeLimit("a", null, openApp("a", state, start), start)
+        assertNull(ending.later.getValue("a").limit)
+        assertEquals(emptyMap<String, Later>(), changeLimit("a", Limit(2, 5), ending, start).later)
+    }
 }

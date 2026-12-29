@@ -6,7 +6,10 @@ import android.provider.Settings
 import android.util.AtomicFile
 import io.github.ashzero2.doorkeep.core.Now
 import io.github.ashzero2.doorkeep.core.State
+import io.github.ashzero2.doorkeep.core.askFor
 import io.github.ashzero2.doorkeep.core.openApp
+import io.github.ashzero2.doorkeep.core.openRequested
+import io.github.ashzero2.doorkeep.core.stopAsking
 import io.github.ashzero2.doorkeep.core.usePass
 import java.io.File
 import java.io.FileNotFoundException
@@ -57,6 +60,25 @@ object Store {
     fun pass(context: Context, pkg: String) {
         update(context) { usePass(pkg, it, now(context)) }
         EventLog.add(context, "PASS $pkg")
+    }
+
+    /** The user still needs [pkg] with no passes left: start the wait. */
+    fun ask(context: Context, pkg: String) {
+        update(context) { askFor(pkg, it, now(context)) }
+        EventLog.add(context, "ASKED $pkg")
+        BlockerService.running?.watchRequest()
+    }
+
+    fun stopAsking(context: Context) {
+        update(context) { stopAsking(it) }
+        BlockerService.running?.watchRequest()
+    }
+
+    /** The user opened [pkg] after waiting for it. */
+    fun openRequested(context: Context, pkg: String) {
+        update(context) { openRequested(pkg, it, now(context)) }
+        EventLog.add(context, "OPENED $pkg after waiting")
+        BlockerService.running?.watchRequest()
     }
 
     /** Small facts about the service, not the user's rules. */

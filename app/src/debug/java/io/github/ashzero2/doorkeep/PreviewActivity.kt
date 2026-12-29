@@ -136,6 +136,7 @@ class PreviewActivity : ComponentActivity() {
                     "settings" ->
                         SettingsScreen(
                             state.copy(name = "Sam", reason = "Sleep"),
+                            now(this),
                             needs(5),
                             null,
                             "0.2.0",

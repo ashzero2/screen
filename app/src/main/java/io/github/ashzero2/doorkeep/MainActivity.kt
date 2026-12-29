@@ -324,13 +324,19 @@ class MainActivity : ComponentActivity() {
                     { mustWait(pkg, it, s.state, s.now) },
                     ::back,
                     save = { limit ->
-                        change { changeLimit(pkg, limit, it, now(context)) }
+                        // Saving the same limit again must not call off a change that is waiting.
+                        if (limit != limits[pkg])
+                            change { changeLimit(pkg, limit, it, now(context)) }
                         home()
                     },
                     remove = {
+                        // When it has to wait, stay here so the user sees that it ends tonight.
+                        val waits = mustWait(pkg, null, s.state, s.now)
                         change { changeLimit(pkg, null, it, now(context)) }
-                        home()
+                        if (!waits) home()
                     },
+                    later = s.state.later[pkg]?.takeIf { it.from > today },
+                    keep = { limits[pkg]?.let { l -> change { changeLimit(pkg, l, it, s.now) } } },
                 )
             "access" ->
                 Checklist(
@@ -403,6 +409,7 @@ class MainActivity : ComponentActivity() {
             "settings" -> {
                 SettingsScreen(
                     s.state,
+                    s.now,
                     needs(s),
                     message,
                     version,
@@ -500,7 +507,13 @@ class MainActivity : ComponentActivity() {
                             .map { appLabel(context, it) }
                             .sortedBy { it.lowercase() }
                     }
-                CloseFor(mode, labels, s.state.passesLeft(s.now), ::back) { minutes ->
+                CloseFor(
+                    mode,
+                    labels,
+                    s.state.passesLeft(s.now),
+                    s.state.requestWait > 0,
+                    ::back,
+                ) { minutes ->
                     change { closeFor(minutes, mode, it, now(context)) }
                     home()
                 }

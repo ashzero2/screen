@@ -562,6 +562,7 @@ fun CloseFor(
     mode: Mode?,
     names: List<String>,
     passes: Int,
+    canAsk: Boolean,
     back: () -> Unit,
     start: (Int) -> Unit,
 ) {
@@ -571,7 +572,10 @@ fun CloseFor(
         bottom = {
             Soft(
                 if (passes > 0) pluralStringResource(R.plurals.close_no_way_back, passes, passes)
-                else stringResource(R.string.close_no_passes),
+                else
+                    stringResource(
+                        if (canAsk) R.string.close_can_ask else R.string.close_no_passes
+                    ),
                 Modifier.fillMaxWidth(),
             )
             MainButton(stringResource(R.string.close_start)) { start(minutes) }

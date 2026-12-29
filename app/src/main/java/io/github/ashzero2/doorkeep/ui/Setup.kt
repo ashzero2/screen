@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.ashzero2.doorkeep.R
+import io.github.ashzero2.doorkeep.core.Later
 import io.github.ashzero2.doorkeep.core.Limit
 import io.github.ashzero2.doorkeep.core.savedAWeek
 
@@ -93,7 +95,10 @@ fun LimitScreen(
     back: () -> Unit,
     save: (Limit) -> Unit,
     remove: () -> Unit,
+    later: Later? = null,
+    keep: () -> Unit = {},
 ) {
+    var removing by rememberSaveable { mutableStateOf(false) }
     var daily by rememberSaveable { mutableStateOf(current?.daily == true) }
     var opens by rememberSaveable {
         mutableIntStateOf((current?.takeIf { !it.daily } ?: SUGGESTED).opens)
@@ -120,16 +125,18 @@ fun LimitScreen(
             ) {
                 save(choice)
             }
-            if (current != null)
-                QuietButton(
-                    stringResource(
-                        if (waits(null)) R.string.limit_remove_later else R.string.limit_remove
-                    ),
-                    onClick = remove,
-                )
+            // Already ending tonight: the card at the top says so.
+            if (current != null && (later == null || later.limit != null))
+                RemoveButton { removing = true }
         },
     ) {
         val gap = if (isCompact()) 10.dp else 16.dp
+        if (removing && name != null)
+            RemoveDialog(name, waits(null), { removing = false }) {
+                removing = false
+                remove()
+            }
+        if (later != null) Waiting(later, keep)
         Title(
             if (name == null) stringResource(R.string.limit_title_many)
             else stringResource(R.string.limit_title, name),
@@ -204,6 +211,57 @@ fun LimitScreen(
         }
     }
 }
+
+@Composable
+private fun RemoveButton(click: () -> Unit) =
+    TextButton(click, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Icon(
+            painterResource(R.drawable.ic_delete),
+            null,
+            Modifier.padding(end = 8.dp).size(22.dp),
+            MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            stringResource(R.string.limit_remove),
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+
+/** Says when the limit goes, and why it may have to stay until midnight. */
+@Composable
+private fun RemoveDialog(name: String, waits: Boolean, close: () -> Unit, remove: () -> Unit) =
+    Ask(
+        stringResource(if (waits) R.string.remove_tonight_title else R.string.remove_title, name),
+        close,
+        remove,
+        if (waits) R.string.remove_tonight else R.string.limit_remove,
+    ) {
+        Text(
+            stringResource(if (waits) R.string.remove_tonight_body else R.string.remove_body, name),
+            Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+
+/** A change that starts tomorrow, with a way to call it off. */
+@Composable
+private fun Waiting(later: Later, keep: () -> Unit) =
+    FlowRow(
+        Modifier.fillMaxWidth()
+            .padding(bottom = 14.dp)
+            .background(tint(R.color.surface), RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(if (later.limit == null) R.string.row_ends else R.string.row_changes),
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        QuietButton(stringResource(R.string.limit_keep), onClick = keep)
+    }
 
 @Composable
 private fun RowScope.Choice(on: Boolean, text: String, pick: () -> Unit) =

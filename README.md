@@ -31,10 +31,13 @@ emulator so far.
   refuses, it sends a notification instead. Home says when blocking was off, and for how long.
 - A limit is either a number of opens of a few minutes each, or one total for the day. A daily total counts
   only the time the app is on screen, and the door asks again after a minute away.
-- A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow.
+- A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow, and
+  removing it takes effect at midnight. A new limit can be undone freely for ten minutes.
 - A mode closes a set of apps on a schedule or when you start it. Loosening a mode while it is on waits
   until it ends. Block now and started modes can't be cut short.
-- Two emergency passes a day each open one closed app for five minutes.
+- Two emergency passes a day each open one closed app for five minutes. After that you can ask for an app and
+  wait: 1 minute, then 2, 5 and 10. The first wait can be changed or switched off, but not made easier on a
+  day when the passes are gone.
 - Rules and today's counts are saved in one JSON file on the phone (`Store`, `StateJson`).
 - Colours live in `res/values/colors.xml` and `values-night`. The app and the block screen both read them through
   `tint()`, which swaps in the wallpaper's colours when that is switched on.

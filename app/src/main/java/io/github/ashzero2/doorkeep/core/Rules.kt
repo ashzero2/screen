@@ -98,6 +98,18 @@ data class Closure(
 const val PASSES_A_DAY = 2
 const val PASS_MINUTES = 5
 
+/** Minutes to wait for an app once the passes are gone. Each time that day takes the next step. */
+val REQUEST_STEPS = listOf(1, 2, 5, 10)
+
+/** How long an app stays ready before the user has to ask again. */
+const val READY_MINUTES = 10
+
+/** A new limit can be undone at once for this long, in case it was a mistake. */
+const val UNDO_MINUTES = 10
+
+/** The user still needs [pkg] with no passes left. It can be opened from [ready] to [expires]. */
+data class Request(val pkg: String, val ready: Deadline, val expires: Deadline)
+
 /** The wait at the door starts at 3 seconds and grows with every open that day. */
 const val WAIT_GROWS = -1
 
@@ -116,6 +128,13 @@ data class State(
     val left: Int = 0,
     /** Apps an emergency pass is holding open. */
     val passes: Map<String, Deadline> = emptyMap(),
+    /** The one app the user is waiting for, and how many were opened this way on [opensDay]. */
+    val request: Request? = null,
+    val requestsUsed: Int = 0,
+    /** Minutes the first request of a day takes, from [REQUEST_STEPS]. 0 allows none. */
+    val requestWait: Int = REQUEST_STEPS.first(),
+    /** Limits so new that they can still be undone. */
+    val undo: Map<String, Deadline> = emptyMap(),
     /** Milliseconds spent on [opensDay] in each limited app after going through its door. */
     val spent: Map<String, Long> = emptyMap(),
     /** Seconds the door waits before it can be opened, or [WAIT_GROWS]. */
@@ -163,6 +182,18 @@ data class State(
 
     fun passesLeft(now: Now) =
         PASSES_A_DAY - (if (opensDay == now.local.toLocalDate()) passesUsed else 0)
+
+    /** Minutes the next request would take, or 0 when the user has switched requests off. */
+    fun requestMinutes(now: Now): Int {
+        if (requestWait == 0) return 0
+        val used = if (opensDay == now.local.toLocalDate()) requestsUsed else 0
+        val steps = REQUEST_STEPS.filter { it >= requestWait }
+        return steps.getOrElse(used) { REQUEST_STEPS.last() }
+    }
+
+    fun requestFor(pkg: String, now: Now) = request?.takeIf {
+        it.pkg == pkg && it.expires.remaining(now) > 0
+    }
 
     fun leftToday(now: Now) = if (opensDay == now.local.toLocalDate()) left else 0
 
@@ -258,11 +289,13 @@ fun endSession(pkg: String, state: State): State = state.copy(grants = state.gra
 /**
  * True when changing [pkg]'s limit to [to] has to wait until tomorrow. A stricter limit starts at
  * once. A looser one waits if the app was already opened today, so a weak moment can't undo the
- * limit. A null [to] removes the limit.
+ * limit, unless the limit is brand new. A null [to] removes the limit.
  */
 fun mustWait(pkg: String, to: Limit?, state: State, now: Now): Boolean {
     val current = state.limitsOn(now.local.toLocalDate())[pkg] ?: return false
-    return (to == null || to.allowsMoreThan(current)) && state.opensUsed(pkg, now) > 0
+    return (to == null || to.allowsMoreThan(current)) &&
+        state.opensUsed(pkg, now) > 0 &&
+        (state.undo[pkg]?.remaining(now) ?: 0) == 0L
 }
 
 fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
@@ -272,8 +305,15 @@ fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
     return when {
         mustWait(pkg, to, state, now) ->
             state.copy(limits = limits, later = later + (pkg to Later(today.plusDays(1), to)))
-        to == null -> state.copy(limits = limits - pkg, later = later)
-        else -> state.copy(limits = limits + (pkg to to), later = later)
+        to == null -> state.copy(limits = limits - pkg, later = later, undo = state.undo - pkg)
+        else ->
+            state.copy(
+                limits = limits + (pkg to to),
+                later = later,
+                undo =
+                    if (pkg in limits) state.undo
+                    else state.undo + (pkg to Deadline.after(now, UNDO_MINUTES * 60_000L)),
+            )
     }
 }
 
@@ -287,7 +327,15 @@ fun savedAWeek(average: Map<String, Long>, limit: Limit): Long =
 /** Clears yesterday's counts. */
 private fun State.countsFor(today: LocalDate) =
     if (opensDay == today) this
-    else copy(opensDay = today, opens = emptyMap(), passesUsed = 0, left = 0, spent = emptyMap())
+    else
+        copy(
+            opensDay = today,
+            opens = emptyMap(),
+            passesUsed = 0,
+            requestsUsed = 0,
+            left = 0,
+            spent = emptyMap(),
+        )
 
 /** Counts one time the user saw the door and went elsewhere. */
 fun leaveApp(state: State, now: Now): State =
@@ -303,6 +351,48 @@ fun usePass(pkg: String, state: State, now: Now): State {
         passesUsed = fresh.passesUsed + 1,
         passes = fresh.passes + (pkg to Deadline.after(now, PASS_MINUTES * 60_000L)),
     )
+}
+
+/**
+ * Starts the wait for a closed app once the passes are gone. Asking for another app replaces the
+ * first.
+ */
+fun askFor(pkg: String, state: State, now: Now): State {
+    val minutes = state.requestMinutes(now)
+    if (decide(pkg, state, now) !is Decision.Block || state.passesLeft(now) > 0 || minutes == 0)
+        return state
+    return state.copy(
+        request =
+            Request(
+                pkg,
+                Deadline.after(now, minutes * 60_000L),
+                Deadline.after(now, (minutes + READY_MINUTES) * 60_000L),
+            )
+    )
+}
+
+/** The user no longer needs the app. Changing your mind costs nothing. */
+fun stopAsking(state: State): State = state.copy(request = null)
+
+/** Opens a closed app the user has waited for, for as long as a pass would. */
+fun openRequested(pkg: String, state: State, now: Now): State {
+    val request = state.requestFor(pkg, now) ?: return state
+    if (decide(pkg, state, now) !is Decision.Block || request.ready.remaining(now) > 0) return state
+    val fresh = state.countsFor(now.local.toLocalDate())
+    return fresh.copy(
+        request = null,
+        requestsUsed = fresh.requestsUsed + 1,
+        passes = fresh.passes + (pkg to Deadline.after(now, PASS_MINUTES * 60_000L)),
+    )
+}
+
+/**
+ * True when changing the first wait to [minutes] would be a way round a closed door: the passes are
+ * gone and the new choice is easier. It is allowed again tomorrow.
+ */
+fun requestWaitLocked(minutes: Int, state: State, now: Now): Boolean {
+    fun strength(m: Int) = if (m == 0) Int.MAX_VALUE else m
+    return state.passesLeft(now) <= 0 && strength(minutes) < strength(state.requestWait)
 }
 
 /**
@@ -353,5 +443,11 @@ fun restore(backup: State, state: State, now: Now): State {
     val ids = state.modesAt(now.local).keys + backup.modes.keys
     val limited = pkgs.fold(state) { s, pkg -> changeLimit(pkg, backup.limits[pkg], s, now) }
     return ids.fold(limited) { s, id -> changeMode(id, backup.modes[id], s, now) }
-        .copy(wait = backup.wait, warn = backup.warn)
+        .copy(
+            wait = backup.wait,
+            warn = backup.warn,
+            requestWait =
+                if (requestWaitLocked(backup.requestWait, state, now)) state.requestWait
+                else backup.requestWait,
+        )
 }
