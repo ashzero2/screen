@@ -24,7 +24,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 2
-        versionName = "0.2.0"
+        versionName = "0.1.0"
     }
     buildFeatures { compose = true }
     // The licences shown in Settings come straight from art/.

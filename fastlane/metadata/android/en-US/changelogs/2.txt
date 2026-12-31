@@ -1,9 +1,11 @@
-* A new look: your time as bars and graphs, in light, dark or your wallpaper’s colours
-* A proper introduction: guess your screen time, then see the real number
-* Add your name and what you want the time for, and see it at the door
-* All permissions in one checklist, with battery saving
-* Set several apps at once, by opens or as a daily total, and type any number
-* A notice before time is up, and a short wait at the door
-* A new hand-drawn owl
-* Remove a limit with a clear button that says when it ends
-* Out of emergency passes? Ask for an app and wait a little
+The first release.
+
+* Daily limits: a number of opens, or one total for the day
+* A door and a short wait before each limited app, with your own reason on it
+* A notice before time is up
+* Modes that close apps on a schedule, and Block now
+* Two emergency passes a day, then ask for an app and wait
+* Your week and today's time as graphs
+* Light, dark or your wallpaper's colours
+* Backup to a file
+* No account, no ads and no internet permission
