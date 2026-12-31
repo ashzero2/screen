@@ -55,13 +55,17 @@ There are no automatic updates: download the new APK and open it over the old on
 ## Private by design
 
 Doorkeep has no account, ads or tracking, and it doesn't use the Accessibility permission. It has no internet
-permission either, so it can't send anything anywhere. Your limits, today's counts and a small log of what the
-blocker did stay on your phone.
+permission either, so it can't send anything anywhere. Your limits and today's counts stay on your phone.
+
+So does an activity log: when the door opened and closed in the past week, with app names. It helps when
+something goes wrong. You can save it as a file or clear it under Settings > About.
 
 ## How limits work
 
-- A stricter limit starts at once. If you already opened the app today, a looser one starts tomorrow, and
+- A stricter limit starts at once. If you already used the app today, a looser one starts tomorrow, and
   removing it takes effect at midnight. That way a weak moment can't undo your plan.
+- Changing between a number of opens and a daily total also waits until tomorrow, because it would start a
+  fresh allowance.
 - A new limit can be undone freely for ten minutes, in case it was a mistake.
 - A daily total counts only the time the app is on screen. The door asks again after a minute away.
 - Loosening a mode while it is on waits until it ends. Block now and modes you start yourself can't be cut short.
@@ -81,7 +85,7 @@ wrong, please [open an issue](https://github.com/ashzero2/screen/issues) with yo
 - After a restart, Android wakes apps in turn, so blocking can start several seconds after the home
   screen appears. On a phone with a PIN it was ready about a second after unlocking.
 - "Force stop" in Android's settings also stops the watchdog. Opening the app starts everything again.
-- Split screen works. Picture-in-picture and floating windows are not tested.
+- Split screen works, with one limited app or two. Picture-in-picture and floating windows are not tested.
 - A session that runs past midnight counts towards the day it started.
 - Sessions of a set length count real time from the moment you tap Open, including time spent in other apps.
 - Daily limits follow the phone's date, so changing the date resets them and the
@@ -94,7 +98,8 @@ Doorkeep is written in Kotlin with Jetpack Compose.
 
 - `core/` is plain Kotlin with no Android code. `ForegroundTracker` works out which app is open,
   and `Rules` decides whether to allow, pause or block it.
-- `BlockerService` reads Android's usage events every 250 ms while the screen is on.
+- `BlockerService` reads Android's usage events every 250 ms while the screen is on, or once a second
+  when there are no limits or modes. `SessionClock` adds up the time.
 - When a limited app opens, an overlay covers it at once. `BlockActivity` then takes over
   underneath, which makes the app pause. Both show the same `BlockView`.
 - It does not use the Accessibility permission.
@@ -169,4 +174,4 @@ Doorkeep is free software under the [GNU General Public License, version 3](LICE
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), SIL Open Font Licence
 - Icons: [Material Symbols](https://github.com/google/material-design-icons) by Google, Apache License 2.0
 
-The font and library licences are in `art/`, and the app shows them under Settings.
+The font and library licences are in `art/licences/`, and the app shows them under Settings.

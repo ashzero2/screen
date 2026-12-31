@@ -13,7 +13,7 @@ Doorkeep is a free screen-time blocker. It puts a door in front of the apps you 
 A stricter limit starts at once. If you have already opened the app today, a looser one waits until tomorrow, so a weak moment can't undo your plan.
 
 <b>Private by design</b>
-There is no account, no ads and no tracking. The app has no internet permission, so nothing can leave your phone. It does not use the Accessibility permission.
+There is no account, no ads and no tracking. The app has no internet permission, so it can't send anything anywhere. A log of when the door opened and closed in the past week stays on your phone, and you can clear it. It does not use the Accessibility permission.
 
 <b>What it asks for</b>
 * Usage access, to see which app is open.
