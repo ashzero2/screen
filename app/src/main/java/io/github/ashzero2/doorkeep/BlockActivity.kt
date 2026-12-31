@@ -17,6 +17,13 @@ fun goHome(context: Context) =
 
 /** Takes over from the overlay. Being a real screen, it makes the app underneath pause. */
 class BlockActivity : Activity() {
+    /** False once the user has gone elsewhere, even though the activity still exists. */
+    var visible = false
+        private set
+
+    val pkg
+        get() = intent.getStringExtra("pkg")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = this
@@ -37,7 +44,7 @@ class BlockActivity : Activity() {
     }
 
     private fun render() {
-        val pkg = intent.getStringExtra("pkg") ?: return finish()
+        val pkg = pkg ?: return finish()
         setContentView(
             BlockView(
                     this,
@@ -51,6 +58,16 @@ class BlockActivity : Activity() {
         window.decorView.viewTreeObserver.registerFrameCommitCallback {
             BlockerService.running?.onBlockDrawn(pkg, "activity")
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onDestroy() {

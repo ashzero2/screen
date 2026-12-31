@@ -1,6 +1,7 @@
 package io.github.ashzero2.doorkeep
 
 import io.github.ashzero2.doorkeep.core.Deadline
+import io.github.ashzero2.doorkeep.core.Grant
 import io.github.ashzero2.doorkeep.core.Later
 import io.github.ashzero2.doorkeep.core.LaterMode
 import io.github.ashzero2.doorkeep.core.Limit
@@ -78,7 +79,9 @@ fun State.toJson(): JSONObject =
         put("opens", JSONObject(opens))
         put(
             "grants",
-            JSONObject().also { o -> grants.forEach { (pkg, d) -> o.put(pkg, d.toJson()) } },
+            JSONObject().also { o ->
+                grants.forEach { (pkg, g) -> o.put(pkg, g.until.toJson().put("daily", g.daily)) }
+            },
         )
         put("passesUsed", passesUsed)
         request?.let {
@@ -157,7 +160,15 @@ fun JSONObject.toState(): State {
                 .orEmpty(),
         opensDay = if (has("day")) LocalDate.parse(getString("day")) else null,
         opens = getJSONObject("opens").let { o -> o.toMap(o::getInt) },
-        grants = getJSONObject("grants").deadlines(),
+        grants =
+            getJSONObject("grants").let { o ->
+                o.toMap { k ->
+                    val saved = o.getJSONObject(k)
+                    // Older versions didn't save the kind of session, so go by the app's limit.
+                    val byLimit = getJSONObject("limits").optJSONObject(k)?.toLimit()?.daily == true
+                    Grant(saved.toDeadline(), saved.optBoolean("daily", byLimit))
+                }
+            },
         passesUsed = optInt("passesUsed"),
         request =
             optJSONObject("request")?.let {

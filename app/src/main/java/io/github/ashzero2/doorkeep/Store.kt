@@ -13,6 +13,7 @@ import io.github.ashzero2.doorkeep.core.stopAsking
 import io.github.ashzero2.doorkeep.core.usePass
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.time.LocalDateTime
 import org.json.JSONObject
@@ -39,8 +40,9 @@ object Store {
         synchronized(this) {
             val next = change(state(context))
             val file = file(context)
-            val out = file.startWrite()
+            var out: FileOutputStream? = null
             try {
+                out = file.startWrite()
                 out.write(next.toJson().toString().toByteArray())
                 file.finishWrite(out)
             } catch (e: IOException) {
@@ -98,7 +100,11 @@ object Store {
             JSONObject(text).toState()
         } catch (e: Exception) {
             // Crashing here would stop all blocking, so start clean and keep the unreadable file.
-            File(context.filesDir, "state.unreadable.json").writeText(text)
+            try {
+                File(context.filesDir, "state.unreadable.json").writeText(text)
+            } catch (_: IOException) {
+                // No room for the copy.
+            }
             EventLog.add(context, "STATE UNREADABLE ${e.message}")
             State()
         }
@@ -111,9 +117,13 @@ object EventLog {
 
     @Synchronized
     fun add(context: Context, line: String) {
-        file(context)
-            .apply { if (length() > 2_000_000) delete() }
-            .appendText("${LocalDateTime.now()} $line\n")
+        try {
+            file(context)
+                .apply { if (length() > 2_000_000) delete() }
+                .appendText("${LocalDateTime.now()} $line\n")
+        } catch (_: IOException) {
+            // A full phone must not stop the blocking.
+        }
     }
 
     @Synchronized

@@ -65,7 +65,7 @@ fun durationText(context: Context, minutes: Int): String =
 @SuppressLint("ViewConstructor")
 class BlockView(
     context: Context,
-    private val pkg: String,
+    val pkg: String,
     private val ended: Boolean,
     private val onLeave: () -> Unit,
     private val onAllowed: () -> Unit,

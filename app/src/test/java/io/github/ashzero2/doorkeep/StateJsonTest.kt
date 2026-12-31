@@ -1,6 +1,7 @@
 package io.github.ashzero2.doorkeep
 
 import io.github.ashzero2.doorkeep.core.Deadline
+import io.github.ashzero2.doorkeep.core.Grant
 import io.github.ashzero2.doorkeep.core.Later
 import io.github.ashzero2.doorkeep.core.LaterMode
 import io.github.ashzero2.doorkeep.core.Limit
@@ -84,7 +85,11 @@ class StateJsonTest {
                     ),
                 opensDay = LocalDate.of(2026, 12, 27),
                 opens = mapOf("a" to 4),
-                grants = mapOf("a" to Deadline(1, 2, 3)),
+                grants =
+                    mapOf(
+                        "a" to Grant(Deadline(1, 2, 3), daily = false),
+                        "b" to Grant(Deadline(4, 5, 6), daily = true),
+                    ),
                 passesUsed = 1,
                 request = Request("a", Deadline(1, 2, 3), Deadline(7, 8, 9)),
                 requestsUsed = 2,
@@ -125,6 +130,20 @@ class StateJsonTest {
                     .forEach(::remove)
             }
         assertEquals(mapOf("a" to Limit(1, 2)), old.toState().limits)
+    }
+
+    /** Older files don't say what kind a session is, so it is taken from the app's limit. */
+    @Test
+    fun sessionsFromOlderVersionsKeepRunning() {
+        val grants =
+            mapOf(
+                "a" to Grant(Deadline(1, 2, 3), daily = false),
+                "b" to Grant(Deadline(4, 5, 6), daily = true),
+            )
+        val old =
+            State(limits = mapOf("a" to Limit(2, 5), "b" to Limit(0, 30)), grants = grants).toJson()
+        old.getJSONObject("grants").run { keys().forEach { getJSONObject(it).remove("daily") } }
+        assertEquals(grants, old.toState().grants)
     }
 
     @Test

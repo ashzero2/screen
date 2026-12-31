@@ -387,6 +387,38 @@ class RulesTest {
     }
 
     @Test
+    fun changingADailyTotalToOpensEndsTheSession() {
+        val open = openApp("a", daily, start)
+        val s = changeLimit("a", Limit(2, 5), open, start)
+        assertEquals(Decision.Pause(1, Limit(2, 5)), decide("a", s, start))
+        assertNull(s.timeLeft("a", start))
+        // Not even in the last minutes of the day-long session.
+        val end = start.plus(24 * 3_600_000L - 1)
+        assertEquals(Decision.Pause(0, Limit(2, 5)), decide("a", s, end))
+        // Opening it again starts a normal session.
+        val again = openApp("a", s, start)
+        assertEquals(Decision.Allow, decide("a", again, start.plus(299_999)))
+        assertEquals(Decision.Block(null), decide("a", again, start.plus(300_000)))
+    }
+
+    @Test
+    fun aChangeToOpensThatComesDueOvernightEndsTheSession() {
+        val evening = start.copy(local = noon.withHour(22))
+        val s = changeLimit("a", Limit(10, 5), openApp("a", daily, evening), evening)
+        assertEquals(Decision.Allow, decide("a", s, evening))
+        val morning = evening.plus(10 * 3_600_000L)
+        assertEquals(Decision.Pause(0, Limit(10, 5)), decide("a", s, morning))
+        assertNull(s.timeLeft("a", morning))
+    }
+
+    @Test
+    fun changingOpensToADailyTotalKeepsTheSession() {
+        val s = changeLimit("a", Limit(0, 8), openApp("a", state, start), start)
+        assertEquals(Decision.Allow, decide("a", s, start.plus(299_999)))
+        assertEquals(Decision.Pause(1, Limit(0, 8)), decide("a", s, start.plus(300_000)))
+    }
+
+    @Test
     fun dailyTotalResetsNextDay() {
         val used = spend(30, openApp("a", daily, start), start)
         assertEquals(

@@ -19,7 +19,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserManager
-import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -64,7 +63,7 @@ class BlockerService : Service() {
     private var allowed = emptySet<String>()
     private var healthy: Boolean? = null
     @Volatile private var attempt: Attempt? = null
-    private var overlay: View? = null // main thread only
+    private var overlay: BlockView? = null // main thread only
 
     private val phone =
         object : BroadcastReceiver() {
@@ -129,7 +128,7 @@ class BlockerService : Service() {
     override fun onDestroy() {
         running = null
         unregisterReceiver(phone)
-        getSystemService(AlarmManager::class.java).cancel(requestReady)
+        stopWatching()
         thread.quitSafely()
         main.post { hideOverlay() }
         super.onDestroy()
@@ -258,7 +257,16 @@ class BlockerService : Service() {
         EventLog.add(this, "NOTICE $pkg ${left / 1000}s left")
     }
 
-    private val requestReady = AlarmManager.OnAlarmListener { notifyReady() }
+    private val requestReady = AlarmManager.OnAlarmListener {
+        stopWatching()
+        notifyReady()
+    }
+    private val requestReadyAwake = Runnable { requestReady.onAlarm() }
+
+    private fun stopWatching() {
+        getSystemService(AlarmManager::class.java).cancel(requestReady)
+        main.removeCallbacks(requestReadyAwake)
+    }
 
     /**
      * Sets the alarm for the app the user is waiting for, or clears it. An alarm still rings when
@@ -266,18 +274,19 @@ class BlockerService : Service() {
      */
     fun watchRequest() {
         val alarms = getSystemService(AlarmManager::class.java)
-        alarms.cancel(requestReady)
+        stopWatching()
         getSystemService(NotificationManager::class.java).cancel(NOTICE_READY)
         val now = now(this)
         val left = Store.state(this).request?.ready?.remaining(now) ?: return
-        if (left > 0)
-            alarms.setExact(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                now.elapsed + left,
-                "request",
-                requestReady,
-                main,
-            )
+        val at = now.elapsed + left
+        val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+        if (left == 0L) notifyReady()
+        // Android 12 and 13 refuse exact alarms unless the user has turned off battery limits.
+        else if (Build.VERSION.SDK_INT in 31..33 && !alarms.canScheduleExactAlarms()) {
+            // This alarm can ring late, so a timer covers the time the phone is awake.
+            alarms.setWindow(type, at, ALARM_WINDOW_MS, "request", requestReady, main)
+            main.postDelayed(requestReadyAwake, left)
+        } else alarms.setExact(type, at, "request", requestReady, main)
     }
 
     private fun notifyReady() {
@@ -288,7 +297,9 @@ class BlockerService : Service() {
         // It may have opened by itself, at midnight or when a mode ended.
         if (decide(request.pkg, state, now) !is Decision.Block) return
         // Someone looking at the door can already see that it is ready.
-        val doorIsUp = overlay != null || BlockActivity.current != null
+        val doorIsUp =
+            overlay?.pkg == request.pkg ||
+                BlockActivity.current?.let { it.visible && it.pkg == request.pkg } == true
         if (doorIsUp && getSystemService(PowerManager::class.java).isInteractive) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -550,6 +561,7 @@ class BlockerService : Service() {
         private const val HEALTH_MS = 15_000L
         private const val AWAY_MS = 60_000L
         private const val SAVE_MS = 15_000L
+        private const val ALARM_WINDOW_MS = 60_000L
         private const val NOTICE_READY = 4
         private const val UPDATE = PendingIntent.FLAG_UPDATE_CURRENT
 

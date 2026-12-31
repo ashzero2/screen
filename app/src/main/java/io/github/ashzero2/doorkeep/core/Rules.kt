@@ -25,6 +25,12 @@ data class Deadline(val wall: Long, val elapsed: Long, val boot: Int) {
     }
 }
 
+/**
+ * A session the user opened at the door. [daily] is true if the app had a daily total then. Such a
+ * session has no useful end of its own, so it only counts while the limit is still a daily total.
+ */
+data class Grant(val until: Deadline, val daily: Boolean)
+
 /** [opens] sessions a day of [minutes] each. With no opens, [minutes] is one total for the day. */
 data class Limit(val opens: Int, val minutes: Int) {
     val daily
@@ -121,7 +127,7 @@ data class State(
     val timed: List<Timed> = emptyList(),
     val opensDay: LocalDate? = null,
     val opens: Map<String, Int> = emptyMap(),
-    val grants: Map<String, Deadline> = emptyMap(),
+    val grants: Map<String, Grant> = emptyMap(),
     /** Passes spent on [opensDay]. */
     val passesUsed: Int = 0,
     /** Times on [opensDay] the door asked and the user went elsewhere. */
@@ -202,14 +208,18 @@ data class State(
     fun spentOn(pkg: String, now: Now) =
         if (opensDay == now.local.toLocalDate()) spent[pkg] ?: 0 else 0
 
+    /** Milliseconds left of the session in [pkg], or 0 if [limit] no longer allows it. */
+    fun sessionLeft(pkg: String, limit: Limit, now: Now): Long =
+        grants[pkg]?.takeIf { !it.daily || limit.daily }?.until?.remaining(now) ?: 0
+
     /**
      * Milliseconds until the door comes back for an app that is open, or null if it has no session.
      */
     fun timeLeft(pkg: String, now: Now): Long? {
         val pass = passes[pkg]?.remaining(now) ?: 0
         if (pass > 0) return pass
-        val session = grants[pkg]?.remaining(now)?.takeIf { it > 0 } ?: return null
         val limit = limitsOn(now.local.toLocalDate())[pkg] ?: return null
+        val session = sessionLeft(pkg, limit, now).takeIf { it > 0 } ?: return null
         return if (limit.daily) (limit.minutes * 60_000L - spentOn(pkg, now)).coerceAtLeast(0)
         else session
     }
@@ -241,7 +251,7 @@ fun decide(pkg: String, state: State, now: Now): Decision {
     val closed = state.closures(now).filter { pkg in it.apps }.maxByOrNull { it.until }
     val limit = state.limitsOn(today)[pkg]
     val over = limit != null && limit.daily && state.spentOn(pkg, now) >= limit.minutes * 60_000L
-    val running = !over && (state.grants[pkg]?.remaining(now) ?: 0) > 0
+    val running = limit != null && !over && state.sessionLeft(pkg, limit, now) > 0
     val used = state.opensUsed(pkg, now)
     // Name whichever keeps the app closed longest, so the door never promises a time that isn't
     // true.
@@ -264,9 +274,12 @@ fun openApp(pkg: String, state: State, now: Now): State {
         grants =
             state.grants +
                 (pkg to
-                    Deadline.after(
-                        now,
-                        if (pause.limit.daily) DAILY_SESSION else pause.limit.minutes * 60_000L,
+                    Grant(
+                        Deadline.after(
+                            now,
+                            if (pause.limit.daily) DAILY_SESSION else pause.limit.minutes * 60_000L,
+                        ),
+                        pause.limit.daily,
                     )),
     )
 }
