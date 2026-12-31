@@ -136,6 +136,46 @@ class RulesTest {
     }
 
     @Test
+    fun changingTheClockAndRestartingMovesNoTimer() {
+        val s =
+            closeFor(60, null, openApp("a", state, start), start)
+                .copy(passes = mapOf("b" to Deadline.after(start, 300_000)))
+        for (jump in listOf(-86_400_000L, 86_400_000L)) {
+            val changed = start.copy(wall = start.wall + jump)
+            val anchored = anchorTimers(s, changed)
+            val restarted = Now(changed.wall + 60_000, elapsed = 100, boot = 2, local = noon)
+            assertEquals(59 * 60_000L, anchored.timed.single().until.remaining(restarted))
+            assertEquals(240_000L, anchored.passes.getValue("b").remaining(restarted))
+            assertEquals(240_000L, anchored.grants.getValue("a").until.remaining(restarted))
+        }
+    }
+
+    @Test
+    fun aTimerNeverGrowsPastItsLength() {
+        val pass = Deadline.after(start, 300_000)
+        assertEquals(300_000L, pass.remaining(start.copy(wall = 0, boot = 2)))
+    }
+
+    @Test
+    fun shorterSessionsAlsoShortenTheOneThatIsRunning() {
+        val long = State(limits = mapOf("a" to Limit(2, 60)))
+        val s = changeLimit("a", Limit(2, 5), openApp("a", long, start), start)
+        assertEquals(300_000L, s.timeLeft("a", start))
+        val nearlyOver = start.plus(58 * 60_000L)
+        val t = changeLimit("a", Limit(2, 5), openApp("a", long, start), nearlyOver)
+        assertEquals(120_000L, t.timeLeft("a", nearlyOver))
+    }
+
+    @Test
+    fun switchingRequestsOffCallsOffTheOneWaiting() {
+        val request = Request("a", Deadline.after(start, 1), Deadline.after(start, 2))
+        val s = state.copy(request = request)
+        assertNull(changeRequestWait(0, s).request)
+        assertEquals(request, changeRequestWait(5, s).request)
+        assertNull(restore(State(requestWait = 0), s, start).request)
+    }
+
+    @Test
     fun removingALimitDoesNotEscapeBlockNow() {
         val s = changeLimit("a", null, closeFor(1, null, state, start), start)
         assertTrue(decide("a", s, start) is Decision.Block)

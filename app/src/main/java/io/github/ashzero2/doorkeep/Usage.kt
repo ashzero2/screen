@@ -74,7 +74,8 @@ fun readEvents(context: Context, from: Long, to: Long): List<AppEvent>? {
             }
         out += AppEvent(e.timeStamp, type, e.packageName.orEmpty(), e.className.orEmpty())
     }
-    return out
+    // Without the permission Android gives an empty answer instead of an error.
+    return out.takeIf { it.isNotEmpty() || hasUsageAccess(context) }
 }
 
 const val LOOKBACK = 6 * 3_600_000L

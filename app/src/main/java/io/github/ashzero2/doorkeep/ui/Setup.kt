@@ -480,7 +480,7 @@ fun Checklist(
     needs: List<Need>,
     works: Boolean,
     openAppInfo: () -> Unit,
-    manualDone: () -> Unit,
+    manualDone: (Boolean) -> Unit,
     back: (() -> Unit)?,
     done: () -> Unit,
 ) =
@@ -560,7 +560,12 @@ fun Checklist(
                     openAppInfo,
                     R.string.manual_done,
                 ) {
-                    manualDone()
+                    manualDone(true)
+                    close()
+                }
+            need != null && need.manual ->
+                Why(need.title, need.info, close, R.string.done, close, R.string.manual_undo) {
+                    manualDone(false)
                     close()
                 }
             need != null && !need.on ->
@@ -601,7 +606,7 @@ private fun Why(
         close,
         confirmButton = { QuietButton(stringResource(action), onClick = act) },
         dismissButton =
-            if (action == R.string.done) null
+            if (action == R.string.done && other == R.string.cancel) null
             else ({ QuietButton(stringResource(other), onClick = orElse) }),
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = {

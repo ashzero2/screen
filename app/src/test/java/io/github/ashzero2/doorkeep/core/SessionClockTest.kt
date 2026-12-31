@@ -70,6 +70,17 @@ class SessionClockTest {
     }
 
     @Test
+    fun nothingIsSavedForAnAppWhoseLimitIsGone() {
+        val w = Watch(openApp("a", daily, start), start)
+        w.look(10_000, listOf("a"))
+        w.state = w.state.copy(limits = emptyMap())
+        w.look(250, listOf("a"))
+        val before = w.saves
+        w.look(40_000, listOf("a"))
+        assertEquals(before, w.saves)
+    }
+
+    @Test
     fun timeNobodyWatchedIsNotCounted() {
         val clock = SessionClock()
         val s = openApp("a", daily.copy(limits = mapOf("a" to Limit(0, 60))), start)

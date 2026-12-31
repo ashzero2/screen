@@ -454,6 +454,7 @@
     <string name="need_maker">%1$s battery</string>
     <string name="need_maker_body">Your phone has its own battery control on top of Android’s.\n\n1. Open App info\n2. Tap Battery usage\n3. Allow background activity\n4. If you see Auto launch, allow that too\n\nDoorkeep can’t see these settings, so tell it when you’re done.</string>
     <string name="manual_done">I’ve done this</string>
+    <string name="manual_undo">Not done yet</string>
     <string name="show">Show</string>
     <string name="why">About %1$s</string>
     <string name="settings_app">The app</string>

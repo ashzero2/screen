@@ -16,13 +16,14 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -32,12 +33,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ashzero2.doorkeep.R
+import io.github.ashzero2.doorkeep.Store
 import io.github.ashzero2.doorkeep.core.Now
 import io.github.ashzero2.doorkeep.core.PASSES_A_DAY
 import io.github.ashzero2.doorkeep.core.PASS_MINUTES
 import io.github.ashzero2.doorkeep.core.REQUEST_STEPS
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.WAIT_GROWS
+import io.github.ashzero2.doorkeep.core.changeRequestWait
 import io.github.ashzero2.doorkeep.core.requestWaitLocked
 
 /**
@@ -75,12 +78,9 @@ fun SettingsScreen(
     Page(nav = nav) {
         var asking by rememberSaveable { mutableStateOf("") }
         // Switching off and on again gives back the same time.
-        var lastWait by rememberSaveable { mutableIntStateOf(State().wait) }
-        var lastWarn by rememberSaveable { mutableIntStateOf(State().warn) }
-        var lastRequest by rememberSaveable { mutableIntStateOf(State().requestWait) }
-        if (state.requestWait != 0) lastRequest = state.requestWait
-        if (state.wait != 0) lastWait = state.wait
-        if (state.warn != 0) lastWarn = state.warn
+        val lastWait = lastOn("lastWait", state.wait, State().wait)
+        val lastWarn = lastOn("lastWarn", state.warn, State().warn)
+        val lastRequest = lastOn("lastRequest", state.requestWait, State().requestWait)
         // With the passes gone, an easier choice would be a way round the door.
         val passesGone = state.passesLeft(now) <= 0
         val requestLocked = { minutes: Int -> requestWaitLocked(minutes, state, now) }
@@ -138,7 +138,7 @@ fun SettingsScreen(
                 ) { on ->
                     // Switching it off couldn't be undone today, so say that first.
                     if (passesGone) asking = "request"
-                    else set { it.copy(requestWait = if (on) lastRequest else 0) }
+                    else set { changeRequestWait(if (on) lastRequest else 0, it) }
                 }
             }
         }
@@ -213,7 +213,7 @@ fun SettingsScreen(
                         if (passesGone) " " + stringResource(R.string.request_locked) else "",
                     { !requestLocked(it) },
                 ) { v ->
-                    set { it.copy(requestWait = v) }
+                    set { changeRequestWait(v, it) }
                 }
             "backup" ->
                 Actions(
@@ -237,6 +237,14 @@ fun SettingsScreen(
                 )
         }
     }
+
+/** The last value of a setting that wasn't off, or [first]. Kept after leaving Settings. */
+@Composable
+private fun lastOn(key: String, now: Int, first: Int): Int {
+    val prefs = Store.prefs(LocalContext.current)
+    LaunchedEffect(now) { if (now != 0) prefs.edit().putInt(key, now).apply() }
+    return if (now != 0) now else prefs.getInt(key, first)
+}
 
 @Composable
 private fun Toggle(

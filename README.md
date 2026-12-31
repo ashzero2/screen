@@ -89,7 +89,8 @@ wrong, please [open an issue](https://github.com/ashzero2/screen/issues) with yo
 - A session that runs past midnight counts towards the day it started.
 - Sessions of a set length count real time from the moment you tap Open, including time spent in other apps.
 - Daily limits follow the phone's date, so changing the date resets them and the
-  emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not.
+  emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not,
+  unless the clock is changed while Doorkeep isn't running and the phone is then restarted.
 - Nothing stops you from uninstalling Doorkeep or turning its permissions off.
 
 ## Under the hood

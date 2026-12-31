@@ -209,6 +209,12 @@ fun State.toBackup(now: Now): String =
         .put("backup", "doorkeep")
         .toString(2)
 
+// Far more than the app itself offers, but small enough that sums can't overflow.
+private const val MOST_OPENS = 1_000
+private const val DAY_MINUTES = 24 * 60
+private const val MOST_MODE_ID = 1_000_000
+private const val MOST_NAME = 100
+
 /**
  * Throws if [text] is not a usable backup. Apps in [never] are dropped, because blocking them could
  * make the phone unusable.
@@ -221,8 +227,10 @@ fun readBackup(text: String, never: Set<String>): State {
         s.wait in WAIT_GROWS..60 &&
             s.warn in 0..60 &&
             (s.requestWait == 0 || s.requestWait in REQUEST_STEPS) &&
-            s.limits.values.all { it.opens >= 0 && it.minutes > 0 } &&
-            s.modes.all { (id, m) -> id > 0 && m.name.isNotBlank() }
+            s.limits.values.all { it.opens in 0..MOST_OPENS && it.minutes in 1..DAY_MINUTES } &&
+            s.modes.all { (id, m) ->
+                id in 1..MOST_MODE_ID && m.name.isNotBlank() && m.name.length <= MOST_NAME
+            }
     ) {
         "bad numbers"
     }
@@ -266,9 +274,15 @@ private fun JSONObject.deadlines() = toMap { getJSONObject(it).toDeadline() }
 private fun JSONObject.toLimit() = Limit(getInt("opens"), getInt("minutes"))
 
 private fun Deadline.toJson() =
-    JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot)
+    JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot).put("length", length)
 
-private fun JSONObject.toDeadline() = Deadline(getLong("wall"), getLong("elapsed"), getInt("boot"))
+private fun JSONObject.toDeadline() =
+    Deadline(
+        getLong("wall"),
+        getLong("elapsed"),
+        getInt("boot"),
+        optLong("length", Long.MAX_VALUE),
+    )
 
 private fun <T> JSONObject.toMap(value: (String) -> T): Map<String, T> =
     keys().asSequence().associateWith(value)

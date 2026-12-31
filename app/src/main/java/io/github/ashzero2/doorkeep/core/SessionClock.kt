@@ -27,7 +27,8 @@ class SessionClock {
         // Forget other sessions, or the next one would seem to have been away since then.
         lastSeen.keys.retainAll(dailies)
         val gone = dailies.filter { now.elapsed - lastSeen.getOrPut(it) { now.elapsed } > AWAY_MS }
-        val sessions = open.filter { it in state.grants }
+        // A session can outlive its limit, and then there is nothing to count.
+        val sessions = open.filter { it in state.grants && it in limits }
         for (pkg in sessions) {
             lastSeen[pkg] = now.elapsed
             if ((state.passes[pkg]?.remaining(now) ?: 0) == 0L)

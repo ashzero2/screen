@@ -30,6 +30,7 @@ import io.github.ashzero2.doorkeep.core.READY_MINUTES
 import io.github.ashzero2.doorkeep.core.SessionClock
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.addSpent
+import io.github.ashzero2.doorkeep.core.anchorTimers
 import io.github.ashzero2.doorkeep.core.decide
 import io.github.ashzero2.doorkeep.core.endSession
 import io.github.ashzero2.doorkeep.core.leaveApp
@@ -78,10 +79,15 @@ class BlockerService : Service() {
                 if (intent.action == Intent.ACTION_USER_UNLOCKED) return begin()
                 if (!ready) return
                 when (intent.action) {
-                    Intent.ACTION_SCREEN_OFF -> worker.removeCallbacks(poll)
+                    // On the worker, or a look that is under way would schedule the next one.
+                    Intent.ACTION_SCREEN_OFF -> worker.post { worker.removeCallbacks(poll) }
                     Intent.ACTION_SCREEN_ON -> restartPolling()
                     // Event times shift with the clock, so rebuild from scratch.
-                    Intent.ACTION_TIME_CHANGED -> worker.post { resetTracker() }
+                    Intent.ACTION_TIME_CHANGED ->
+                        worker.post {
+                            anchor()
+                            resetTracker()
+                        }
                 }
             }
         }
@@ -126,6 +132,7 @@ class BlockerService : Service() {
         resources.getFont(R.font.familjen_grotesk)
         resources.getFont(R.font.atkinson_hyperlegible_next)
         reportGap()
+        anchor()
         watchRequest()
         resetTracker()
         if (getSystemService(PowerManager::class.java).isInteractive) restartPolling()
@@ -143,9 +150,13 @@ class BlockerService : Service() {
     }
 
     private fun restartPolling() {
-        worker.removeCallbacks(poll)
-        worker.post(poll)
+        worker.post {
+            worker.removeCallbacks(poll)
+            poll.run()
+        }
     }
+
+    private fun anchor() = Store.update(this) { anchorTimers(it, now(this)) }
 
     private fun resetTracker() {
         homes = launchers(this)
@@ -201,6 +212,8 @@ class BlockerService : Service() {
                 limit?.daily == true || opens <= 0 -> getString(R.string.time_left_last)
                 else -> resources.getQuantityString(R.plurals.time_left_opens, opens, opens)
             }
+        // Less than the setting when the screen was off at the right moment. Rounded up.
+        val minutes = ((left + 59_999) / 60_000).toInt()
         manager.notify(
             3,
             Notification.Builder(this, "time")
@@ -208,8 +221,8 @@ class BlockerService : Service() {
                 .setContentTitle(
                     resources.getQuantityString(
                         R.plurals.time_left,
-                        state.warn,
-                        state.warn,
+                        minutes,
+                        minutes,
                         appLabel(this, pkg),
                     )
                 )
@@ -448,6 +461,9 @@ class BlockerService : Service() {
         if (lastHealth != 0L && now.elapsed - lastHealth < HEALTH_MS) return
         lastHealth = now.elapsed
         never = neverLimited(this)
+        // A new home app may have been installed since the last look.
+        homes = launchers(this)
+        tracker.launchers = homes
         EventLog.trim(this, now.local.toLocalDate())
         Store.prefs(this)
             .edit()

@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -28,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.ashzero2.doorkeep.core.Mode
@@ -106,7 +108,18 @@ private val LICENCES =
 private fun unwrap(text: String) =
     text.replace(Regex("(?m)^ +"), "").replace(Regex("(?<=.{50})\\n(?=\\S)"), " ").trim()
 
+/** What Settings has to say or ask, kept while the phone is rotated. */
+class SettingsNews : ViewModel() {
+    /** The result of saving or restoring. */
+    var message by mutableStateOf<String?>(null)
+    /** A backup that has been read and is waiting for the user's yes. */
+    var backup by mutableStateOf<State?>(null)
+}
+
 class MainActivity : ComponentActivity() {
+    private val news by viewModels<SettingsNews>()
+    /** Counts returns to the app, because apps may have been installed in between. */
+    private var visits by mutableIntStateOf(0)
     private lateinit var snapshot: MutableState<Snapshot>
 
     private fun read(): Snapshot {
@@ -195,6 +208,7 @@ class MainActivity : ComponentActivity() {
         // while visible.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                visits++
                 while (true) {
                     if (Store.saveFailed) Store.update(this@MainActivity) { it }
                     snapshot.value = read()
@@ -208,7 +222,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun change(edit: (State) -> State) {
+        val asked = Store.state(this).request
         Store.update(this, edit)
+        if (Store.state(this).request != asked) BlockerService.running?.watchRequest()
         snapshot.value = read()
     }
 
@@ -240,7 +256,7 @@ class MainActivity : ComponentActivity() {
             }
         val average = remember(week) { week?.let(::averageDay) }
         val apps by
-            produceState<List<AppInfo>?>(null) {
+            produceState<List<AppInfo>?>(null, visits) {
                 value = withContext(Dispatchers.IO) { limitableApps(context) }
             }
         val closed = s.state.closures(s.now).flatMap { it.apps }.toSet()
@@ -256,7 +272,8 @@ class MainActivity : ComponentActivity() {
             stack = stack + to
         }
         fun back() {
-            stack = stack.dropLast(1)
+            // A second tap can arrive before the screen has changed.
+            if (stack.size > 1) stack = stack.dropLast(1)
         }
         fun home() {
             if (!setUp) {
@@ -266,7 +283,7 @@ class MainActivity : ComponentActivity() {
             stack = listOf("home")
         }
         fun tab(to: String) {
-            message = null
+            news.message = null
             stack = if (to == "home") listOf("home") else listOf("home", to)
         }
         BackHandler(stack.size > 1) { back() }
@@ -360,7 +377,7 @@ class MainActivity : ComponentActivity() {
                     needs(s),
                     s.blocking,
                     ::openAppInfo,
-                    { change { it.copy(makerBattery = true) } },
+                    { done -> change { it.copy(makerBattery = done) } },
                     if (setUp) ::back else null,
                     {
                         val first = limits.keys.firstOrNull()
@@ -429,17 +446,17 @@ class MainActivity : ComponentActivity() {
                     s.state,
                     s.now,
                     needs(s),
-                    message,
+                    news.message,
                     version,
                     ::change,
                     { go("you") },
                     { go("access") },
                     save = {
-                        message = null
+                        news.message = null
                         saveBackup.launch("doorkeep-backup-$today.json")
                     },
                     restore = {
-                        message = null
+                        news.message = null
                         openBackup.launch(
                             arrayOf("application/json", "application/octet-stream", "text/plain")
                         )
@@ -454,26 +471,26 @@ class MainActivity : ComponentActivity() {
                     },
                     licences = { go("licences") },
                     saveLog = {
-                        message = null
+                        news.message = null
                         saveLog.launch("doorkeep-activity-$today.txt")
                     },
                     clearLog = {
                         EventLog.clear(context)
-                        message = getString(R.string.log_cleared)
+                        news.message = getString(R.string.log_cleared)
                     },
                 ) {
                     Tabs("settings", ::tab)
                 }
-                backup?.let { b ->
-                    RestoreDialog(b, { backup = null }) {
+                news.backup?.let { b ->
+                    RestoreDialog(b, { news.backup = null }) {
                         change { restore(b, it, now(context)) }
-                        backup = null
+                        news.backup = null
                         val waiting =
                             Store.state(context).run {
                                 waitingOn(today).isNotEmpty() ||
                                     waitingModesAt(s.now.local).isNotEmpty()
                             }
-                        message =
+                        news.message =
                             getString(
                                 if (waiting) R.string.backup_restored_waiting
                                 else R.string.backup_restored
@@ -617,11 +634,6 @@ class MainActivity : ComponentActivity() {
             },
         )
 
-    /** The result of saving or restoring, shown in Settings. */
-    private var message by mutableStateOf<String?>(null)
-    /** A backup that has been read and is waiting for the user's yes. */
-    private var backup by mutableStateOf<State?>(null)
-
     private val saveBackup =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri
             ->
@@ -629,7 +641,7 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     val text = Store.state(this@MainActivity).toBackup(now(this@MainActivity))
                     val saved = write(uri, text)
-                    message =
+                    news.message =
                         getString(if (saved) R.string.backup_saved else R.string.backup_not_saved)
                 }
         }
@@ -642,7 +654,7 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) {
                             EventLog.tail(this@MainActivity, Int.MAX_VALUE).joinToString("\n")
                         }
-                    message =
+                    news.message =
                         getString(
                             if (write(uri, text)) R.string.log_saved else R.string.log_not_saved
                         )
@@ -665,7 +677,7 @@ class MainActivity : ComponentActivity() {
             if (uri != null)
                 lifecycleScope.launch {
                     // Other apps supply this file, so anything can be wrong with it.
-                    backup =
+                    news.backup =
                         withContext(Dispatchers.IO) {
                             try {
                                 val text =
@@ -676,9 +688,11 @@ class MainActivity : ComponentActivity() {
                                 readBackup(text, neverLimited(this@MainActivity))
                             } catch (_: Exception) {
                                 null
+                            } catch (_: StackOverflowError) {
+                                null // brackets nested thousands deep
                             }
                         }
-                    if (backup == null) message = getString(R.string.backup_bad)
+                    if (news.backup == null) news.message = getString(R.string.backup_bad)
                 }
         }
 

@@ -13,15 +13,23 @@ data class Now(val wall: Long, val elapsed: Long, val boot: Int, val local: Loca
 
 /**
  * An end time that a change to the phone's clock cannot shorten. After a reboot only the wall clock
- * is left.
+ * is left. Never more than [length] milliseconds remain, so a clock moved back can't stretch it.
  */
-data class Deadline(val wall: Long, val elapsed: Long, val boot: Int) {
+data class Deadline(
+    val wall: Long,
+    val elapsed: Long,
+    val boot: Int,
+    val length: Long = Long.MAX_VALUE,
+) {
     fun remaining(now: Now): Long =
-        (if (now.boot == boot) elapsed - now.elapsed else wall - now.wall).coerceAtLeast(0)
+        (if (now.boot == boot) elapsed - now.elapsed else wall - now.wall).coerceIn(0, length)
+
+    /** The same end, measured by today's clock and this boot. */
+    fun anchored(now: Now) = after(now, remaining(now))
 
     companion object {
         fun after(now: Now, millis: Long) =
-            Deadline(now.wall + millis, now.elapsed + millis, now.boot)
+            Deadline(now.wall + millis, now.elapsed + millis, now.boot, millis)
     }
 }
 
@@ -253,6 +261,22 @@ data class State(
         if (opensDay == now.local.toLocalDate()) opens[pkg] ?: 0 else 0
 }
 
+/**
+ * Ties every running timer to the clock as it is now. Call it when the clock changes and after a
+ * reboot, so that doing both can't end a timer early or late.
+ */
+fun anchorTimers(state: State, now: Now): State =
+    state.copy(
+        timed = state.timed.map { it.copy(until = it.until.anchored(now)) },
+        grants = state.grants.mapValues { (_, g) -> g.copy(until = g.until.anchored(now)) },
+        passes = state.passes.mapValues { it.value.anchored(now) },
+        undo = state.undo.mapValues { it.value.anchored(now) },
+        request =
+            state.request?.let {
+                it.copy(ready = it.ready.anchored(now), expires = it.expires.anchored(now))
+            },
+    )
+
 sealed interface Decision {
     data object Allow : Decision
 
@@ -350,11 +374,20 @@ fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
             state.copy(
                 limits = limits + (pkg to to),
                 later = later,
+                grants = shorten(pkg, to, state, now),
                 undo =
                     if (pkg in limits) state.undo
                     else state.undo + (pkg to Deadline.after(now, UNDO_MINUTES * 60_000L)),
             )
     }
+}
+
+/** A session that is already running gets no longer than the new limit would give it. */
+private fun shorten(pkg: String, to: Limit, state: State, now: Now): Map<String, Grant> {
+    val grant = state.grants[pkg]?.takeIf { !it.daily && !to.daily } ?: return state.grants
+    val most = to.minutes * 60_000L
+    return if (grant.until.remaining(now) <= most) state.grants
+    else state.grants + (pkg to grant.copy(until = Deadline.after(now, most)))
 }
 
 /**
@@ -435,6 +468,10 @@ fun requestWaitLocked(minutes: Int, state: State, now: Now): Boolean {
     return state.passesLeft(now) <= 0 && strength(minutes) < strength(state.requestWait)
 }
 
+/** Switching requests off also calls off the one that is waiting. */
+fun changeRequestWait(minutes: Int, state: State): State =
+    state.copy(requestWait = minutes, request = state.request.takeIf { minutes != 0 })
+
 /**
  * Closes a mode's apps for [minutes], or every app with a limit when [mode] is null. It can't be
  * cut short.
@@ -483,11 +520,9 @@ fun restore(backup: State, state: State, now: Now): State {
     val ids = state.modesAt(now.local).keys + backup.modes.keys
     val limited = pkgs.fold(state) { s, pkg -> changeLimit(pkg, backup.limits[pkg], s, now) }
     return ids.fold(limited) { s, id -> changeMode(id, backup.modes[id], s, now) }
-        .copy(
-            wait = backup.wait,
-            warn = backup.warn,
-            requestWait =
-                if (requestWaitLocked(backup.requestWait, state, now)) state.requestWait
-                else backup.requestWait,
-        )
+        .copy(wait = backup.wait, warn = backup.warn)
+        .let {
+            if (requestWaitLocked(backup.requestWait, state, now)) it
+            else changeRequestWait(backup.requestWait, it)
+        }
 }

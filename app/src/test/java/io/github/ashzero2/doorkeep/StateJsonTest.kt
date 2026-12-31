@@ -80,7 +80,7 @@ class StateJsonTest {
                             0,
                             "",
                             setOf("a"),
-                            Deadline(wall = 1_798_300_000_000, elapsed = 9_000_000_000, boot = 7),
+                            Deadline(1_798_300_000_000, 9_000_000_000, boot = 7, length = 60_000),
                         )
                     ),
                 opensDay = LocalDate.of(2026, 12, 27),
@@ -185,8 +185,21 @@ class StateJsonTest {
     @Test
     fun wrongFilesAreRefused() {
         val bad = State(limits = mapOf("a" to Limit(-1, 5))).toBackup(now)
+        val huge = State(limits = mapOf("a" to Limit(50_000, 50_000))).toBackup(now)
+        val hugeId = State(modes = mapOf(Int.MAX_VALUE to sleep.copy(id = Int.MAX_VALUE)))
+        val longName = State(modes = mapOf(4 to sleep.copy(name = "x".repeat(101))))
         for (text in
-            listOf("", "hello", "{}", "[]", State().toJson().toString(), bad)) assertThrows(
+            listOf(
+                "",
+                "hello",
+                "{}",
+                "[]",
+                State().toJson().toString(),
+                bad,
+                huge,
+                hugeId.toBackup(now),
+                longName.toBackup(now),
+            )) assertThrows(
             text,
             Exception::class.java,
         ) {

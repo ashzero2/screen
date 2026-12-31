@@ -18,7 +18,7 @@ data class AppEvent(val time: Long, val type: EventType, val pkg: String = "", v
  * Feed it events from every app, not only the blocked ones: another app opening is often the only
  * sign that the previous one closed.
  */
-class ForegroundTracker(private val launchers: Set<String> = emptySet()) {
+class ForegroundTracker(var launchers: Set<String> = emptySet()) {
     private data class Screen(val pkg: String, val cls: String)
 
     private val resumed = LinkedHashMap<Screen, Long>()
