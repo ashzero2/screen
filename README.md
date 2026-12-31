@@ -76,7 +76,7 @@ something goes wrong. You can save it as a file or clear it under Settings > Abo
 
 ## Status
 
-0.1.0 is the first public release, and it is early. Most testing so far has been on an Android 16 emulator, so
+Doorkeep is new, and 0.1.0 was its first public release. Most testing so far has been on an Android 16 emulator, so
 expect rough edges on some phones, mostly where the phone maker shuts down background apps. If something goes
 wrong, please [open an issue](https://github.com/ashzero2/screen/issues) with your phone model and Android version.
 
@@ -141,7 +141,7 @@ tools/measure.sh 200
 2. Commit and push that, then tag it `v` plus the version name and push the tag:
 
    ```bash
-   git tag v0.1.1 && git push origin v0.1.1
+   git tag v0.1.2 && git push origin v0.1.2
    ```
 
 GitHub then runs the checks, builds and signs the APK, and publishes it with the changelog as its release

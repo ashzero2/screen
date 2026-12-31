@@ -1,0 +1,9 @@
+* Fixed: the first session could end at once after changing an app to a daily total
+* Changing between opens and a daily total now waits until tomorrow, like a looser limit
+* See what a waiting change will be, and call it off
+* Removing a mode asks first
+* Home tells you if your changes can't be saved
+* The door never covers your phone or messages app
+* Two limited apps in split screen each get a door
+* Save or clear the activity log under About
+* A smaller download
