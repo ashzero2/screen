@@ -68,6 +68,8 @@ fun SettingsScreen(
     restore: () -> Unit,
     source: () -> Unit,
     licences: () -> Unit,
+    saveLog: () -> Unit,
+    clearLog: () -> Unit,
     nav: @Composable () -> Unit,
 ) =
     Page(nav = nav) {
@@ -196,6 +198,7 @@ fun SettingsScreen(
                     state.warn,
                     { warnLabel(it) },
                     close,
+                    stringResource(R.string.warn_about),
                 ) { v ->
                     set { it.copy(warn = v) }
                 }
@@ -228,6 +231,8 @@ fun SettingsScreen(
                     listOf(
                         Triple(R.string.source, R.string.source_where, source),
                         Triple(R.string.licences, R.string.licences_body, licences),
+                        Triple(R.string.log_save, R.string.log_save_body, saveLog),
+                        Triple(R.string.log_clear, R.string.log_clear_body, clearLog),
                     ),
                 )
         }

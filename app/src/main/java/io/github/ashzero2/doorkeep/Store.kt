@@ -15,6 +15,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
+import java.time.LocalDate
 import java.time.LocalDateTime
 import org.json.JSONObject
 
@@ -29,6 +30,11 @@ fun now(context: Context) =
 /** The rules and today's progress. One JSON file, written on every change. */
 object Store {
     @Volatile private var cached: State? = null
+
+    /** True while the newest rules are only in memory and would be lost in a restart. */
+    @Volatile
+    var saveFailed = false
+        private set
 
     fun state(context: Context): State =
         cached
@@ -45,9 +51,12 @@ object Store {
                 out = file.startWrite()
                 out.write(next.toJson().toString().toByteArray())
                 file.finishWrite(out)
+                saveFailed = false
             } catch (e: IOException) {
                 file.failWrite(out)
-                EventLog.add(context, "SAVE FAILED ${e.message}")
+                // Home retries every second, so only the first failure is worth a line.
+                if (!saveFailed) EventLog.add(context, "SAVE FAILED ${e.message}")
+                saveFailed = true
             }
             cached = next
         }
@@ -105,13 +114,14 @@ object Store {
             } catch (_: IOException) {
                 // No room for the copy.
             }
+            prefs(context).edit().putBoolean("unreadable", true).apply()
             EventLog.add(context, "STATE UNREADABLE ${e.message}")
             State()
         }
     }
 }
 
-/** What the blocker did, kept on the phone. */
+/** What the blocker did in the past week, kept on the phone. Every line starts with its time. */
 object EventLog {
     private fun file(context: Context) = File(context.filesDir, "events.log")
 
@@ -124,6 +134,29 @@ object EventLog {
         } catch (_: IOException) {
             // A full phone must not stop the blocking.
         }
+    }
+
+    private var trimmed: LocalDate? = null
+
+    /** Drops lines older than a week, once a day. */
+    @Synchronized
+    fun trim(context: Context, today: LocalDate) {
+        if (trimmed == today) return
+        trimmed = today
+        val from = today.minusDays(7).toString()
+        try {
+            val file = file(context).takeIf { it.exists() } ?: return
+            val lines = file.readLines()
+            val kept = lines.filter { it >= from }
+            if (kept.size < lines.size) file.writeText(kept.joinToString("") { "$it\n" })
+        } catch (_: IOException) {
+            // It can wait until tomorrow.
+        }
+    }
+
+    @Synchronized
+    fun clear(context: Context) {
+        file(context).delete()
     }
 
     @Synchronized

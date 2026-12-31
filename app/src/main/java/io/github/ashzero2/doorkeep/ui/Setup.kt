@@ -114,14 +114,23 @@ fun LimitScreen(
     val choice =
         if (daily) Limit(0, total.coerceAtLeast(1))
         else Limit(opens.coerceAtLeast(1), minutes.coerceAtLeast(1))
+    val changed = choice != current
     Page(
         back,
         bottom = {
-            if (current != null && choice != current && waits(choice))
-                Soft(stringResource(R.string.limit_waits, name.orEmpty()), Modifier.fillMaxWidth())
+            if (changed && current != null) {
+                val notes =
+                    listOfNotNull(
+                        stringResource(R.string.limit_waits, name.orEmpty()).takeIf {
+                            waits(choice)
+                        },
+                        stringResource(R.string.limit_replaces).takeIf { later != null },
+                    )
+                if (notes.isNotEmpty()) Soft(notes.joinToString(" "), Modifier.fillMaxWidth())
+            }
             MainButton(
                 stringResource(if (current == null) R.string.limit_use else R.string.save),
-                ready,
+                ready && changed,
             ) {
                 save(choice)
             }
@@ -134,9 +143,18 @@ fun LimitScreen(
         if (removing && name != null)
             RemoveDialog(name, waits(null), { removing = false }) {
                 removing = false
+                // Back to the limit in force, so a half-made change isn't saved over the removal.
+                if (current != null) {
+                    daily = current.daily
+                    if (current.daily) total = current.minutes
+                    else {
+                        opens = current.opens
+                        minutes = current.minutes
+                    }
+                }
                 remove()
             }
-        if (later != null) Waiting(later, keep)
+        if (later != null) Waiting(laterLabel(later.limit), keep)
         Title(
             if (name == null) stringResource(R.string.limit_title_many)
             else stringResource(R.string.limit_title, name),
@@ -244,19 +262,28 @@ private fun RemoveDialog(name: String, waits: Boolean, close: () -> Unit, remove
         )
     }
 
-/** A change that starts tomorrow, with a way to call it off. */
 @Composable
-private fun Waiting(later: Later, keep: () -> Unit) =
-    FlowRow(
+private fun laterLabel(limit: Limit?) =
+    when {
+        limit == null -> stringResource(R.string.row_ends)
+        limit.daily -> stringResource(R.string.later_daily, duration(limit.minutes))
+        else -> pluralStringResource(R.plurals.later_opens, limit.opens, limit.opens, limit.minutes)
+    }
+
+/** A change that hasn't started yet, with a way to call it off. */
+@Composable
+fun Waiting(text: String, keep: () -> Unit) =
+    Row(
         Modifier.fillMaxWidth()
             .padding(bottom = 14.dp)
             .background(tint(R.color.surface), RoundedCornerShape(16.dp))
             .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        Arrangement.SpaceBetween,
-        itemVerticalAlignment = Alignment.CenterVertically,
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(if (later.limit == null) R.string.row_ends else R.string.row_changes),
+            text,
+            Modifier.weight(1f),
             color = MaterialTheme.colorScheme.onBackground,
             style = MaterialTheme.typography.titleMedium,
         )

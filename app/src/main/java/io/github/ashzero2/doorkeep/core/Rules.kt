@@ -39,9 +39,12 @@ data class Limit(val opens: Int, val minutes: Int) {
     val mostMinutes
         get() = if (daily) minutes else opens * minutes
 
+    /**
+     * A change between opens and a daily total always counts as more: what was used of the one says
+     * little about the other, so it would start a fresh allowance.
+     */
     fun allowsMoreThan(other: Limit) =
-        if (daily || other.daily) mostMinutes > other.mostMinutes
-        else opens > other.opens || minutes > other.minutes
+        daily != other.daily || opens > other.opens || minutes > other.minutes
 }
 
 /** A looser limit that takes over on [from]. A null [limit] means the app will have no limit. */
@@ -157,11 +160,30 @@ data class State(
      */
     val makerBattery: Boolean = false,
 ) {
+    /** True when nothing could close an app, now or later. */
+    val hasNoRules
+        get() =
+            limits.isEmpty() &&
+                later.isEmpty() &&
+                modes.isEmpty() &&
+                laterModes.isEmpty() &&
+                timed.isEmpty()
+
     /** The limits in force today, with every change that has come due. */
     fun limitsOn(today: LocalDate): Map<String, Limit> {
         val due = later.filterValues { it.from <= today }
         return if (due.isEmpty()) limits
         else (limits - due.keys) + due.mapNotNull { (pkg, l) -> l.limit?.let { pkg to it } }
+    }
+
+    /**
+     * Changes to limits that have not started yet. Ones that have stay in [later] until an edit.
+     */
+    fun waitingOn(today: LocalDate): Map<String, Later> = later.filterValues { it.from > today }
+
+    /** Changes to modes that have not started yet. */
+    fun waitingModesAt(t: LocalDateTime): Map<Int, LaterMode> = laterModes.filterValues {
+        it.from > t
     }
 
     fun modesAt(t: LocalDateTime): Map<Int, Mode> {
@@ -301,20 +323,25 @@ fun endSession(pkg: String, state: State): State = state.copy(grants = state.gra
 
 /**
  * True when changing [pkg]'s limit to [to] has to wait until tomorrow. A stricter limit starts at
- * once. A looser one waits if the app was already opened today, so a weak moment can't undo the
+ * once. A looser one waits if the app was already used today, so a weak moment can't undo the
  * limit, unless the limit is brand new. A null [to] removes the limit.
  */
 fun mustWait(pkg: String, to: Limit?, state: State, now: Now): Boolean {
     val current = state.limitsOn(now.local.toLocalDate())[pkg] ?: return false
+    // A session from before midnight has no opens today, but the app is still in use.
+    val used =
+        state.opensUsed(pkg, now) > 0 ||
+            state.spentOn(pkg, now) > 0 ||
+            state.sessionLeft(pkg, current, now) > 0
     return (to == null || to.allowsMoreThan(current)) &&
-        state.opensUsed(pkg, now) > 0 &&
+        used &&
         (state.undo[pkg]?.remaining(now) ?: 0) == 0L
 }
 
 fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
     val today = now.local.toLocalDate()
     val limits = state.limitsOn(today)
-    val later = state.later.filterValues { it.from > today } - pkg
+    val later = state.waitingOn(today) - pkg
     return when {
         mustWait(pkg, to, state, now) ->
             state.copy(limits = limits, later = later + (pkg to Later(today.plusDays(1), to)))
@@ -438,7 +465,7 @@ fun modeWaitsUntil(id: Int, to: Mode?, state: State, now: Now): LocalDateTime? {
 
 fun changeMode(id: Int, to: Mode?, state: State, now: Now): State {
     val modes = state.modesAt(now.local)
-    val later = state.laterModes.filterValues { it.from > now.local } - id
+    val later = state.waitingModesAt(now.local) - id
     val wait = modeWaitsUntil(id, to, state, now)
     return when {
         wait != null -> state.copy(modes = modes, laterModes = later + (id to LaterMode(wait, to)))

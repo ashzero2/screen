@@ -36,6 +36,7 @@ import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.changeLimit
 import io.github.ashzero2.doorkeep.core.changeMode
 import io.github.ashzero2.doorkeep.core.closeFor
+import io.github.ashzero2.doorkeep.core.modeWaitsUntil
 import io.github.ashzero2.doorkeep.core.mustWait
 import io.github.ashzero2.doorkeep.core.restore
 import io.github.ashzero2.doorkeep.ui.Access
@@ -79,6 +80,8 @@ private data class Snapshot(
     val usage: Boolean,
     val overlay: Boolean,
     val note: Note?,
+    /** The blocker has looked at the screen in the last moments, and nothing is wrong. */
+    val working: Boolean,
 ) {
     val blocking
         get() = usage && overlay
@@ -106,14 +109,22 @@ private fun unwrap(text: String) =
 class MainActivity : ComponentActivity() {
     private lateinit var snapshot: MutableState<Snapshot>
 
-    private fun read() =
-        Snapshot(
-            Store.state(this),
-            now(this),
+    private fun read(): Snapshot {
+        val state = Store.state(this) // first, because reading it can leave a note
+        val now = now(this)
+        val note = note()
+        val looked = BlockerService.running?.lastHealth ?: 0
+        return Snapshot(
+            state,
+            now,
             hasUsageAccess(this),
             Settings.canDrawOverlays(this),
-            note(),
+            note,
+            looked > 0 &&
+                now.elapsed - looked < 2 * BlockerService.HEALTH_MS &&
+                note !is Note.Stopped,
         )
+    }
 
     /**
      * The one thing worth telling the user about keeping the blocker alive, most important first.
@@ -123,6 +134,8 @@ class MainActivity : ComponentActivity() {
         val stopped = prefs.getLong("stoppedMs", 0)
         val background = mayRunInBackground(this)
         return when {
+            Store.saveFailed -> Note.NotSaved
+            prefs.getBoolean("unreadable", false) -> Note.Unreadable
             stopped > 0 -> Note.Stopped(prefs.getLong("stoppedAt", 0), stopped, background)
             !background && !prefs.getBoolean("skipBackground", false) -> Note.Background
             !prefs.getBoolean("skipNotifications", false) && !canNotify() -> Note.Notifications
@@ -136,6 +149,8 @@ class MainActivity : ComponentActivity() {
             .apply {
                 when (note) {
                     is Note.Stopped -> remove("stoppedAt").remove("stoppedMs")
+                    Note.NotSaved -> {}
+                    Note.Unreadable -> remove("unreadable")
                     Note.Background -> putBoolean("skipBackground", true)
                     Note.Notifications -> putBoolean("skipNotifications", true)
                 }
@@ -157,6 +172,7 @@ class MainActivity : ComponentActivity() {
         val intent =
             when {
                 note == Note.Notifications -> return askForNotifications()
+                note == Note.NotSaved -> Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
                 note is Note.Stopped && note.background ->
                     Intent(Intent.ACTION_VIEW, Uri.parse("https://dontkillmyapp.com"))
                 else -> askToRunInBackground(this)
@@ -180,6 +196,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
+                    if (Store.saveFailed) Store.update(this@MainActivity) { it }
                     snapshot.value = read()
                     if (snapshot.value.blocking && BlockerService.running == null)
                         BlockerService.start(this@MainActivity)
@@ -335,7 +352,7 @@ class MainActivity : ComponentActivity() {
                         change { changeLimit(pkg, null, it, now(context)) }
                         if (!waits) home()
                     },
-                    later = s.state.later[pkg]?.takeIf { it.from > today },
+                    later = s.state.waitingOn(today)[pkg],
                     keep = { limits[pkg]?.let { l -> change { changeLimit(pkg, l, it, s.now) } } },
                 )
             "access" ->
@@ -370,6 +387,7 @@ class MainActivity : ComponentActivity() {
                     hours,
                     average?.let { (it.values.sum() / 60_000).toInt() } ?: 0,
                     s.blocking,
+                    s.working,
                     { go("limit:$it") },
                     { go("apps") },
                     { go("access") },
@@ -435,6 +453,14 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     licences = { go("licences") },
+                    saveLog = {
+                        message = null
+                        saveLog.launch("doorkeep-activity-$today.txt")
+                    },
+                    clearLog = {
+                        EventLog.clear(context)
+                        message = getString(R.string.log_cleared)
+                    },
                 ) {
                     Tabs("settings", ::tab)
                 }
@@ -444,7 +470,8 @@ class MainActivity : ComponentActivity() {
                         backup = null
                         val waiting =
                             Store.state(context).run {
-                                later.isNotEmpty() || laterModes.isNotEmpty()
+                                waitingOn(today).isNotEmpty() ||
+                                    waitingModesAt(s.now.local).isNotEmpty()
                             }
                         message =
                             getString(
@@ -481,8 +508,13 @@ class MainActivity : ComponentActivity() {
                         },
                         start = { go("closeFor:${d.id}") },
                         remove = {
+                            // When it has to wait, stay here so the user sees when it goes.
+                            val waits = modeWaitsUntil(d.id, null, s.state, s.now) != null
                             change { changeMode(d.id, null, it, now(context)) }
-                            back()
+                            if (waits) draft = saved[d.id] else back()
+                        },
+                        keep = {
+                            saved[d.id]?.let { m -> change { changeMode(d.id, m, it, s.now) } }
                         },
                     )
                 }
@@ -596,20 +628,36 @@ class MainActivity : ComponentActivity() {
             if (uri != null)
                 lifecycleScope.launch {
                     val text = Store.state(this@MainActivity).toBackup(now(this@MainActivity))
+                    val saved = write(uri, text)
+                    message =
+                        getString(if (saved) R.string.backup_saved else R.string.backup_not_saved)
+                }
+        }
+
+    private val saveLog =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null)
+                lifecycleScope.launch {
+                    val text =
+                        withContext(Dispatchers.IO) {
+                            EventLog.tail(this@MainActivity, Int.MAX_VALUE).joinToString("\n")
+                        }
                     message =
                         getString(
-                            withContext(Dispatchers.IO) {
-                                try {
-                                    contentResolver.openOutputStream(uri, "wt")!!.use {
-                                        it.write(text.toByteArray())
-                                    }
-                                    R.string.backup_saved
-                                } catch (_: Exception) {
-                                    R.string.backup_not_saved
-                                }
-                            }
+                            if (write(uri, text)) R.string.log_saved else R.string.log_not_saved
                         )
                 }
+        }
+
+    /** Writes a file the user has chosen. False if it couldn't be saved there. */
+    private suspend fun write(uri: Uri, text: String) =
+        withContext(Dispatchers.IO) {
+            try {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
     private val openBackup =

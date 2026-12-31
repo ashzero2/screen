@@ -144,6 +144,7 @@ private fun daysLabel(days: Set<DayOfWeek>) =
 @Composable
 fun ModesScreen(state: State, now: Now, edit: (Int) -> Unit, nav: @Composable () -> Unit) {
     val saved = state.modesAt(now.local)
+    val waiting = state.waitingModesAt(now.local)
     val on = state.closures(now).groupBy { it.mode }.mapValues { (_, c) -> c.maxOf { it.until } }
     val tiles =
         suggestedModes().map { saved[it.id] ?: it } +
@@ -162,7 +163,7 @@ fun ModesScreen(state: State, now: Now, edit: (Int) -> Unit, nav: @Composable ()
                         it,
                         it.id in saved,
                         on[it.id],
-                        state.laterModes[it.id]?.takeIf { l -> l.from > now.local },
+                        waiting[it.id],
                         Modifier.weight(1f).fillMaxHeight(),
                     ) {
                         edit(it.id)
@@ -332,7 +333,9 @@ fun ModeScreen(
     save: () -> Unit,
     start: () -> Unit,
     remove: () -> Unit,
+    keep: () -> Unit,
 ) {
+    val later = state.waitingModesAt(now.local)[draft.id]
     var asking by rememberSaveable { mutableStateOf("") }
     val waits =
         if (saved != null && draft != saved) modeWaitsUntil(draft.id, draft, state, now) else null
@@ -358,18 +361,19 @@ fun ModeScreen(
                 state.closures(now).none { it.mode == draft.id } ->
                     MainButton(stringResource(R.string.mode_start), onClick = start)
             }
-            if (saved != null)
-                QuietButton(
-                    if (removalWaits == null) stringResource(R.string.mode_remove)
-                    else
-                        stringResource(
-                            R.string.mode_remove_at,
-                            clock(LocalContext.current, removalWaits),
-                        ),
-                    onClick = remove,
-                )
+            // Already going when it ends: the card at the top says so.
+            if (saved != null && (later == null || later.mode != null))
+                QuietButton(stringResource(R.string.mode_remove)) { asking = "remove" }
         },
     ) {
+        if (later != null)
+            Waiting(
+                stringResource(
+                    if (later.mode == null) R.string.mode_ends_at else R.string.mode_changes_at,
+                    clock(LocalContext.current, later.from),
+                ),
+                keep,
+            )
         if (!isCompact()) ModeArt(draft.id, state.closures(now).any { it.mode == draft.id }, 150.dp)
         if (draft.id < FIRST_OWN_MODE) Title(draft.name)
         else {
@@ -413,6 +417,27 @@ fun ModeScreen(
             Soft(stringResource(R.string.mode_next_day), Modifier.padding(top = 12.dp))
     }
     when (asking) {
+        "remove" ->
+            Ask(
+                stringResource(R.string.mode_remove_ask, saved?.name.orEmpty()),
+                { asking = "" },
+                {
+                    asking = ""
+                    remove()
+                },
+                R.string.mode_remove,
+            ) {
+                Text(
+                    if (removalWaits == null) stringResource(R.string.mode_remove_body)
+                    else
+                        stringResource(
+                            R.string.mode_remove_waits,
+                            clock(LocalContext.current, removalWaits),
+                        ),
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         "days" ->
             DaysDialog(draft.days, { asking = "" }) {
                 change(draft.copy(days = it))

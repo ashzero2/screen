@@ -58,6 +58,12 @@ sealed interface Note {
      */
     data class Stopped(val at: Long, val millis: Long, val background: Boolean) : Note
 
+    /** The phone is full, so the newest changes would be lost in a restart. */
+    data object NotSaved : Note
+
+    /** The saved file was damaged, and the app started again without it. */
+    data object Unreadable : Note
+
     data object Background : Note
 
     data object Notifications : Note
@@ -83,6 +89,8 @@ private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
                             else pluralStringResource(R.plurals.hours, minutes / 60, minutes / 60),
                         )
                     }
+                    Note.NotSaved -> stringResource(R.string.note_not_saved)
+                    Note.Unreadable -> stringResource(R.string.note_unreadable)
                     Note.Background -> stringResource(R.string.note_background)
                     Note.Notifications -> stringResource(R.string.note_notifications)
                 },
@@ -101,6 +109,8 @@ private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
                                 DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY,
                             ),
                         )
+                    Note.NotSaved -> stringResource(R.string.note_not_saved_body)
+                    Note.Unreadable -> stringResource(R.string.note_unreadable_body)
                     Note.Background -> stringResource(R.string.note_background_body)
                     Note.Notifications -> stringResource(R.string.note_notifications_body)
                 },
@@ -108,22 +118,27 @@ private fun NoteCard(note: Note, act: () -> Unit, close: () -> Unit) {
                 MaterialTheme.typography.bodySmall,
             )
             FlowRow(Modifier.offset(x = (-12).dp)) {
-                QuietButton(
-                    stringResource(
-                        when {
-                            note is Note.Stopped && note.background -> R.string.note_phone_steps
-                            note == Note.Notifications -> R.string.note_allow_notifications
-                            else -> R.string.note_keep_running
-                        }
-                    ),
-                    onClick = act,
-                )
-                QuietButton(
-                    stringResource(
-                        if (note is Note.Stopped) R.string.dismiss else R.string.not_now
-                    ),
-                    onClick = close,
-                )
+                if (note != Note.Unreadable)
+                    QuietButton(
+                        stringResource(
+                            when {
+                                note == Note.NotSaved -> R.string.note_free_space
+                                note is Note.Stopped && note.background -> R.string.note_phone_steps
+                                note == Note.Notifications -> R.string.note_allow_notifications
+                                else -> R.string.note_keep_running
+                            }
+                        ),
+                        onClick = act,
+                    )
+                // This one goes by itself once saving works again.
+                if (note != Note.NotSaved)
+                    QuietButton(
+                        stringResource(
+                            if (note is Note.Stopped || note == Note.Unreadable) R.string.dismiss
+                            else R.string.not_now
+                        ),
+                        onClick = close,
+                    )
             }
         }
     }
@@ -232,6 +247,7 @@ fun Home(
     hours: List<Long>?,
     usual: Int,
     blocking: Boolean,
+    working: Boolean,
     edit: (String) -> Unit,
     add: () -> Unit,
     fix: () -> Unit,
@@ -283,7 +299,7 @@ fun Home(
                             limit.minutes,
                         )
             }
-        val waiting = state.later[pkg] ?: return status
+        val waiting = state.waitingOn(now.local.toLocalDate())[pkg] ?: return status
         return status +
             " " +
             stringResource(if (waiting.limit == null) R.string.row_ends else R.string.row_changes)
@@ -309,7 +325,7 @@ fun Home(
                 closures.none { it.mode == 0 } ->
                     MainButton(stringResource(R.string.block_now), onClick = blockNow)
             }
-            if (blocking && limits.isNotEmpty())
+            if (blocking && working && limits.isNotEmpty())
                 Soft(
                     stringResource(R.string.home_working),
                     Modifier.fillMaxWidth(),

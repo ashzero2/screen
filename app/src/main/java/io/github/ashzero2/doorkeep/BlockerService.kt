@@ -27,6 +27,7 @@ import io.github.ashzero2.doorkeep.core.Decision
 import io.github.ashzero2.doorkeep.core.ForegroundTracker
 import io.github.ashzero2.doorkeep.core.Now
 import io.github.ashzero2.doorkeep.core.READY_MINUTES
+import io.github.ashzero2.doorkeep.core.SessionClock
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.addSpent
 import io.github.ashzero2.doorkeep.core.decide
@@ -59,8 +60,14 @@ class BlockerService : Service() {
     private val seen = LinkedHashSet<AppEvent>()
     private var ready = false // main thread only
     private var lastRead = 0L
-    private var lastHealth = 0L
+    /** When the blocker last looked at the screen, in elapsed milliseconds. */
+    @Volatile
+    var lastHealth = 0L
+        private set
+
     private var allowed = emptySet<String>()
+    private var never = emptySet<String>()
+    private val clock = SessionClock()
     private var healthy: Boolean? = null
     @Volatile private var attempt: Attempt? = null
     private var overlay: BlockView? = null // main thread only
@@ -83,7 +90,8 @@ class BlockerService : Service() {
         object : Runnable {
             override fun run() {
                 tick()
-                worker.postDelayed(this, POLL_MS)
+                val idle = Store.state(this@BlockerService).hasNoRules
+                worker.postDelayed(this, if (idle) IDLE_POLL_MS else POLL_MS)
             }
         }
 
@@ -156,68 +164,24 @@ class BlockerService : Service() {
         lastRead = now.wall
 
         val state = Store.state(this)
-        val visible = tracker.visible - packageName
+        // An app limited earlier may have become the phone or SMS app since.
+        val visible = tracker.visible - never
         val (blocked, open) = visible.keys.partition { decide(it, state, now) != Decision.Allow }
         countLeaving(state, now)
-        countTime(open.filter { state.grants[it] != null }, state, now)
-        warn(open, state, now)
+        clock.count(open, state, now)?.let { due ->
+            Store.update(this) { s ->
+                due.gone.fold(addSpent(due.times, s, now)) { a, pkg -> endSession(pkg, a) }
+            }
+        }
+        clock.notices(open, state, now).forEach { (pkg, left) ->
+            notifyTimeLeft(pkg, left, state, now)
+        }
         val target = blocked.maxByOrNull { visible.getValue(it) }
         // Keep the last attempt: the covered app often pauses before the block screen reports it
         // was drawn.
         if (target != null) cover(target, visible.getValue(target), now)
         else if (!blockScreenOnItsWay(now)) main.post { hideOverlay() }
         allowed = open.toSet()
-    }
-
-    private val unsaved = HashMap<String, Long>()
-    private val lastSeen = HashMap<String, Long>()
-    private var lastTick = 0L
-
-    /**
-     * Adds up time in the open apps, and ends a session on a daily total once the user has been
-     * away for a minute.
-     */
-    private fun countTime(open: List<String>, state: State, now: Now) {
-        val passed = (now.elapsed - lastTick).coerceIn(0, 4 * POLL_MS)
-        lastTick = now.elapsed
-        val limits = state.limitsOn(now.local.toLocalDate())
-        val gone =
-            state.grants.keys.filter {
-                limits[it]?.daily == true &&
-                    now.elapsed - lastSeen.getOrPut(it) { now.elapsed } > AWAY_MS
-            }
-        for (pkg in open) {
-            lastSeen[pkg] = now.elapsed
-            if ((state.passes[pkg]?.remaining(now) ?: 0) == 0L)
-                unsaved.merge(pkg, passed, Long::plus)
-        }
-        // Writing the file four times a second would be wasteful, but the last moments must be
-        // exact.
-        val due = unsaved.any { (pkg, ms) ->
-            val limit = limits[pkg]
-            ms >= SAVE_MS ||
-                pkg !in open ||
-                (limit?.daily == true && state.spentOn(pkg, now) + ms >= limit.minutes * 60_000L)
-        }
-        if (!due && gone.isEmpty()) return
-        val times = unsaved.toMap()
-        unsaved.clear()
-        gone.forEach(lastSeen::remove)
-        Store.update(this) { s ->
-            gone.fold(addSpent(times, s, now)) { a, pkg -> endSession(pkg, a) }
-        }
-    }
-
-    /** Open apps whose session still has longer to go than the notice needs. */
-    private val beforeNotice = HashSet<String>()
-
-    private fun warn(open: List<String>, state: State, now: Now) {
-        for (pkg in open) {
-            val left = state.timeLeft(pkg, now) ?: continue
-            if (left > state.warn * 60_000L) beforeNotice.add(pkg)
-            else if (beforeNotice.remove(pkg) && left > 0 && state.warn > 0)
-                notifyTimeLeft(pkg, left, state, now)
-        }
     }
 
     private fun notifyTimeLeft(pkg: String, left: Long, state: State, now: Now) {
@@ -402,7 +366,7 @@ class BlockerService : Service() {
     }
 
     private fun showOverlay(pkg: String, ended: Boolean) {
-        if (overlay != null || attempt?.pkg != pkg) return
+        if (overlay?.pkg == pkg || attempt?.pkg != pkg) return
         if (decide(pkg, Store.state(this), now(this)) == Decision.Allow) return
         val view =
             BlockView(
@@ -459,6 +423,8 @@ class BlockerService : Service() {
             EventLog.add(this, "OVERLAY REFUSED $pkg ${e.message}")
             return
         }
+        // In split screen the door may still be up for the other app.
+        hideOverlay()
         overlay = view
         if (Build.VERSION.SDK_INT >= 30) {
             val dark =
@@ -481,6 +447,8 @@ class BlockerService : Service() {
     private fun checkHealth(now: Now) {
         if (lastHealth != 0L && now.elapsed - lastHealth < HEALTH_MS) return
         lastHealth = now.elapsed
+        never = neverLimited(this)
+        EventLog.trim(this, now.local.toLocalDate())
         Store.prefs(this)
             .edit()
             .putLong("beatWall", now.wall)
@@ -554,13 +522,12 @@ class BlockerService : Service() {
 
     companion object {
         private const val POLL_MS = 250L
+        private const val IDLE_POLL_MS = 1_000L
         private const val OVERLAP_MS = 2_500L
         private const val MAX_TRIES = 3
         private const val RETRY_MS = 800L
         private const val SAME_OPENING_MS = 3_000L
-        private const val HEALTH_MS = 15_000L
-        private const val AWAY_MS = 60_000L
-        private const val SAVE_MS = 15_000L
+        const val HEALTH_MS = 15_000L
         private const val ALARM_WINDOW_MS = 60_000L
         private const val NOTICE_READY = 4
         private const val UPDATE = PendingIntent.FLAG_UPDATE_CURRENT

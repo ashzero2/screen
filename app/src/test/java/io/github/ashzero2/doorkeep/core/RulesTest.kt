@@ -386,9 +386,12 @@ class RulesTest {
         )
     }
 
+    /** A limit this new can change at once, even to the other kind. */
+    private val fresh = mapOf("a" to Deadline.after(start, 60_000))
+
     @Test
     fun changingADailyTotalToOpensEndsTheSession() {
-        val open = openApp("a", daily, start)
+        val open = openApp("a", daily.copy(undo = fresh), start)
         val s = changeLimit("a", Limit(2, 5), open, start)
         assertEquals(Decision.Pause(1, Limit(2, 5)), decide("a", s, start))
         assertNull(s.timeLeft("a", start))
@@ -413,7 +416,7 @@ class RulesTest {
 
     @Test
     fun changingOpensToADailyTotalKeepsTheSession() {
-        val s = changeLimit("a", Limit(0, 8), openApp("a", state, start), start)
+        val s = changeLimit("a", Limit(0, 8), openApp("a", state.copy(undo = fresh), start), start)
         assertEquals(Decision.Allow, decide("a", s, start.plus(299_999)))
         assertEquals(Decision.Pause(1, Limit(0, 8)), decide("a", s, start.plus(300_000)))
     }
@@ -430,16 +433,48 @@ class RulesTest {
     @Test
     fun timeSpentCarriesOverWhenTheLimitChangesKind() {
         val used =
-            spend(10, openApp("a", state, start), start) // 2 opens of 5 minutes, so 10 in all
+            spend(
+                10,
+                openApp("a", state.copy(undo = fresh), start),
+                start,
+            ) // 2 opens of 5 minutes, so 10 in all
         val changed = changeLimit("a", Limit(0, 10), endSession("a", used), start)
         assertEquals(Decision.Block(null), decide("a", changed, start))
     }
 
     @Test
-    fun switchingKindOnlyWaitsWhenItAllowsMoreTime() {
+    fun switchingKindWaitsOnceTheAppWasOpened() {
+        assertEquals(false, mustWait("a", Limit(0, 60), state, start))
         val used = openApp("a", state, start)
-        assertEquals(false, mustWait("a", Limit(0, 10), used, start))
-        assertTrue(mustWait("a", Limit(0, 11), used, start))
+        assertTrue(mustWait("a", Limit(0, 1), used, start))
+        assertTrue(mustWait("a", Limit(1, 1), openApp("a", daily, start), start))
+        // Going through the other kind can't refill opens that are used up.
+        val spent = used.copy(opens = mapOf("a" to 2), grants = emptyMap())
+        val s = changeLimit("a", Limit(0, 50), spent, start)
+        assertEquals(Decision.Block(null), decide("a", s, start))
+        assertEquals(Limit(0, 50), s.limit(tomorrow))
+    }
+
+    @Test
+    fun useThatBeganBeforeMidnightStillHoldsTheLimit() {
+        val late = start.copy(local = noon.withHour(23).withMinute(58))
+        val after = late.plus(3 * 60_000)
+        assertTrue(mustWait("a", null, openApp("a", state, late), after))
+        val total = spend(30, openApp("a", daily, late), after)
+        assertTrue(mustWait("a", null, total, after))
+        assertTrue(mustWait("a", null, endSession("a", total), after))
+        // The next day nothing has been used yet.
+        assertEquals(
+            false,
+            mustWait("a", null, endSession("a", total), after.plus(24 * 3_600_000L)),
+        )
+    }
+
+    @Test
+    fun aChangeThatHasStartedIsNoLongerWaiting() {
+        val s = changeLimit("a", Limit(9, 5), openApp("a", state, start), start)
+        assertEquals(setOf("a"), s.waitingOn(noon.toLocalDate()).keys)
+        assertEquals(emptySet<String>(), s.waitingOn(noon.toLocalDate().plusDays(1)).keys)
     }
 
     @Test
