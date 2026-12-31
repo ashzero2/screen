@@ -15,7 +15,7 @@ emulator so far.
 - [x] 4. Modes with schedules, Block now and emergency passes
 - [ ] 5. Reliability (works on the emulator, still to be tested on real phones)
 - [x] 6. Usage, settings, backup, dark mode and large text
-- [ ] 7. Release (0.2.0 is being tried on a real phone before anything is published)
+- [ ] 7. Release (0.1.0 is being tried on a real phone before anything is published)
 
 ## How it works
 
@@ -71,10 +71,24 @@ tools/measure.sh 200
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add
    `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
-2. Run `./gradlew assembleRelease`. The build reads the signing key from `~/.doorkeep/signing.properties`,
-   or from the file named in `DOORKEEP_SIGNING`. It has two lines, `storeFile=` and `password=`. Without it
-   the APK is left unsigned.
-3. Tag the commit `v` plus the version name, then attach the APK to a GitHub release.
+2. Commit and push that, then tag it `v` plus the version name and push the tag:
+
+   ```bash
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+GitHub then runs the checks, builds and signs the APK, and publishes it with the changelog as its release
+notes. It stops if the tag doesn't match `versionName`, the changelog is missing, or the certificate is
+not the one below. A version with a dash, such as `1.0.0-beta1`, is published as a pre-release.
+
+This needs two repository secrets, under Settings > Secrets and variables > Actions:
+
+- `SIGNING_KEY`: the key file as text, from `base64 -i ~/.doorkeep/release.jks`
+- `SIGNING_PASSWORD`: the value after `password=` in `~/.doorkeep/signing.properties`
+
+To build a release yourself, run `./gradlew assembleRelease`. It reads the signing key from
+`~/.doorkeep/signing.properties`, or from the file named in `DOORKEEP_SIGNING`. It has two lines,
+`storeFile=` and `password=`. Without it the APK is left unsigned.
 
 Official builds are signed with this certificate (SHA-256):
 

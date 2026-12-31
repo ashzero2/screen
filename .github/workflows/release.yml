@@ -1,0 +1,94 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds the signed APK and publishes it with its notes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
+  release:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      # The certificate of every official build. Phones refuse an update signed with another key.
+      CERTIFICATE: 5af45c99cc2b8527335d93c0536b6e3b1c22d3e75e99b8b39d8807b836bb0f7c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Match the tag to the app version
+        run: |
+          name=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' app/build.gradle.kts)
+          changes="fastlane/metadata/android/en-US/changelogs/$code.txt"
+          if [ "$GITHUB_REF_NAME" != "v$name" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but versionName is $name."
+            exit 1
+          fi
+          if [ ! -s "$changes" ]; then
+            echo "::error::$changes is missing or empty."
+            exit 1
+          fi
+          echo "APK=doorkeep-$name.apk" >> "$GITHUB_ENV"
+          echo "CHANGES=$changes" >> "$GITHUB_ENV"
+
+      - name: Build the signed APK
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          DOORKEEP_SIGNING: ${{ runner.temp }}/signing.properties
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::Add the SIGNING_KEY and SIGNING_PASSWORD secrets. The README says how."
+            exit 1
+          fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks" "$DOORKEEP_SIGNING"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\npassword=%s\n' "$RUNNER_TEMP/release.jks" "$SIGNING_PASSWORD" > "$DOORKEEP_SIGNING"
+          # The configuration cache would keep a copy of the password.
+          ./gradlew assembleRelease --no-configuration-cache
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+
+      - name: Check the signature
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$APK" | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERTIFICATE" certs.txt
+
+      - name: Write the release notes
+        run: |
+          sha256sum "$APK" > "$APK.sha256"
+          {
+            cat "$CHANGES"
+            printf '\n## Install\n\n'
+            printf 'Download `%s` below and open it on a phone with Android 10 or later. ' "$APK"
+            printf 'Android may ask you to allow installs from your browser.\n\n'
+            printf '## Verify\n\n```text\nAPK SHA-256:         %s\n' "$(cut -d' ' -f1 "$APK.sha256")"
+            printf 'Certificate SHA-256: %s\n```\n' "$CERTIFICATE"
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A tag such as v1.0.0-beta1 is published as a pre-release.
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" --verify-tag "$kind" \
+            --title "Doorkeep ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
