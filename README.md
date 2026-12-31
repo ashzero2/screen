@@ -1,23 +1,96 @@
+<div align="center">
+
+<img src="art/owl/icon.png" width="140" alt="Doorkeep app icon: a brown owl on purple">
+
 # Doorkeep
 
-A free screen-time blocker for Android. It puts a door in front of the apps you open without
-meaning to, and an owl asks before it lets you in. No account, no ads, no tracking, and no internet
-permission.
+**Put a door in front of the apps you open without meaning to.**
 
-The app is early: every screen is built, but it has only run on an
-emulator so far.
+[Download the APK](https://github.com/ashzero2/screen/releases/latest) · [How it works](#how-limits-work) · [Build it](#build-it)
 
-## Progress
+Android 10 or later · Free · No ads · No account · No internet permission
 
-- [x] 1. Foundation: project, colours, fonts, art and the tested blocker
-- [x] 2. Core block: the pause, time's up and no opens left screens
-- [x] 3. Setup and Home
-- [x] 4. Modes with schedules, Block now and emergency passes
-- [ ] 5. Reliability (works on the emulator, still to be tested on real phones)
-- [x] 6. Usage, settings, backup, dark mode and large text
-- [ ] 7. Release (0.1.0 is being tried on a real phone before anything is published)
+</div>
 
-## How it works
+You pick up your phone to check one thing, and half an hour later you are still scrolling. Doorkeep steps in
+at the moment that happens. When you open an app you have limited, an owl asks first: do you really want to go
+in? It shows how often you have been in today and what you wanted the time for. Then you choose: leave it,
+or go in for a few minutes.
+
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="19%" alt="The door: Open YouTube? Two opens used, three left, with a Leave it button">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="19%" alt="Home: time today as a graph, and three limited apps with their progress">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="19%" alt="A closed app: YouTube is closed until 5:00 PM because Work is on">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="19%" alt="Modes: Work, Study, Prayer and Sleep, with their schedules">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="19%" alt="Usage: the past week as bars, and today by app">
+</p>
+
+## What it does
+
+- **Daily limits.** Allow a number of opens of a few minutes each, or one total for the day.
+- **The door.** A short wait before each limited app, with your own reason written on it.
+- **A notice before time is up**, so you can finish what you are doing.
+- **Modes.** Close a set of apps on a schedule, for work, study, prayer or sleep.
+- **Block now.** Close your limited apps for a while. It can't be cut short.
+- **Emergency passes.** Two a day, five minutes each. After that you can ask for an app and wait.
+- **Usage.** See your past week, today by app, and how often you turned back at the door.
+- **Your look.** Light, dark, or your wallpaper's colours.
+- **Backup.** Save your limits and modes as a file.
+
+## Install
+
+1. On your phone, download the APK from the [latest release](https://github.com/ashzero2/screen/releases/latest)
+   and open it. Android may ask you to allow installs from your browser.
+2. Follow the setup. It explains each permission as it asks for it.
+
+| Permission | What it is for | Needed? |
+|---|---|---|
+| Usage access | To see which app is open | Yes |
+| Display over other apps | To show the door | Yes |
+| Notifications | To tell you when time is nearly up, or if blocking stops | Optional |
+| Run in the background | To stop your phone from shutting the blocker down | Optional, but recommended |
+
+There are no automatic updates: download the new APK and open it over the old one. Your limits are kept.
+
+## Private by design
+
+Doorkeep has no account, ads or tracking, and it doesn't use the Accessibility permission. It has no internet
+permission either, so it can't send anything anywhere. Your limits, today's counts and a small log of what the
+blocker did stay on your phone.
+
+## How limits work
+
+- A stricter limit starts at once. If you already opened the app today, a looser one starts tomorrow, and
+  removing it takes effect at midnight. That way a weak moment can't undo your plan.
+- A new limit can be undone freely for ten minutes, in case it was a mistake.
+- A daily total counts only the time the app is on screen. The door asks again after a minute away.
+- Loosening a mode while it is on waits until it ends. Block now and modes you start yourself can't be cut short.
+- An emergency pass opens one closed app for five minutes. When both are gone, you can ask for an app and wait:
+  1 minute, then 2, 5 and 10. The first wait can be changed or switched off, but not made easier on a day
+  when the passes are gone.
+- Restoring a backup follows the same rules, so an old, looser one can't open an app that is closed now.
+
+## Status
+
+0.1.0 is the first public release, and it is early. Most testing so far has been on an Android 16 emulator, so
+expect rough edges on some phones, mostly where the phone maker shuts down background apps. If something goes
+wrong, please [open an issue](https://github.com/ashzero2/screen/issues) with your phone model and Android version.
+
+### Known limits
+
+- After a restart, Android wakes apps in turn, so blocking can start several seconds after the home
+  screen appears. On a phone with a PIN it was ready about a second after unlocking.
+- "Force stop" in Android's settings also stops the watchdog. Opening the app starts everything again.
+- Split screen works. Picture-in-picture and floating windows are not tested.
+- A session that runs past midnight counts towards the day it started.
+- Sessions of a set length count real time from the moment you tap Open, including time spent in other apps.
+- Daily limits follow the phone's date, so changing the date resets them and the
+  emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not.
+- Nothing stops you from uninstalling Doorkeep or turning its permissions off.
+
+## Under the hood
+
+Doorkeep is written in Kotlin with Jetpack Compose.
 
 - `core/` is plain Kotlin with no Android code. `ForegroundTracker` works out which app is open,
   and `Rules` decides whether to allow, pause or block it.
@@ -25,19 +98,8 @@ emulator so far.
 - When a limited app opens, an overlay covers it at once. `BlockActivity` then takes over
   underneath, which makes the app pause. Both show the same `BlockView`.
 - It does not use the Accessibility permission.
-- A backup is a JSON file with the limits and modes. Restoring one follows the same rules as changing
-  them by hand, so an old, looser backup can't open an app that is closed now.
 - If the phone shuts the blocker down, `WatchdogJob` starts it again within about 15 minutes. If Android
   refuses, it sends a notification instead. Home says when blocking was off, and for how long.
-- A limit is either a number of opens of a few minutes each, or one total for the day. A daily total counts
-  only the time the app is on screen, and the door asks again after a minute away.
-- A stricter limit starts at once. If the app was already opened today, a looser one starts tomorrow, and
-  removing it takes effect at midnight. A new limit can be undone freely for ten minutes.
-- A mode closes a set of apps on a schedule or when you start it. Loosening a mode while it is on waits
-  until it ends. Block now and started modes can't be cut short.
-- Two emergency passes a day each open one closed app for five minutes. After that you can ask for an app and
-  wait: 1 minute, then 2, 5 and 10. The first wait can be changed or switched off, but not made easier on a
-  day when the passes are gone.
 - Rules and today's counts are saved in one JSON file on the phone (`Store`, `StateJson`).
 - Colours live in `res/values/colors.xml` and `values-night`. The app and the block screen both read them through
   `tint()`, which swaps in the wallpaper's colours when that is switched on.
@@ -70,11 +132,11 @@ tools/measure.sh 200
 ## Release it
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add
-   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. Phones only update to a higher `versionCode`.
 2. Commit and push that, then tag it `v` plus the version name and push the tag:
 
    ```bash
-   git tag v0.1.0 && git push origin v0.1.0
+   git tag v0.1.1 && git push origin v0.1.1
    ```
 
 GitHub then runs the checks, builds and signs the APK, and publishes it with the changelog as its release
@@ -95,17 +157,6 @@ Official builds are signed with this certificate (SHA-256):
 ```text
 5af45c99cc2b8527335d93c0536b6e3b1c22d3e75e99b8b39d8807b836bb0f7c
 ```
-
-## Known limits
-
-- After a restart, Android wakes apps in turn, so blocking can start several seconds after the home
-  screen appears. On a phone with a PIN it was ready about a second after unlocking.
-- "Force stop" in Android's settings also stops the watchdog. Opening the app starts everything again.
-- Split screen works. Picture-in-picture and floating windows are not tested.
-- A session that runs past midnight counts towards the day it started.
-- Sessions of a set length count real time from the moment you tap Open, including time spent in other apps.
-- Daily limits follow the phone's date, so changing the date resets them and the
-  emergency passes. Scheduled modes follow the phone's clock too. Block now and started modes do not.
 
 ## Licence
 

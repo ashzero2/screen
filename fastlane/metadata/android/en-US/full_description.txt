@@ -5,7 +5,7 @@ Doorkeep is a free screen-time blocker. It puts a door in front of the apps you 
 * A notice before time is up, so you can finish what you are doing.
 * Modes: close a set of apps on a schedule, for work, study, prayer or sleep.
 * Block now: close apps for a while, with no way to cut it short.
-* Emergency passes: two a day, five minutes each.
+* Emergency passes: two a day, five minutes each. After that you can ask for an app and wait.
 * Usage: see your past week and your time in each app today, and how often you turned back.
 * Your reason: write down what you want the time for, and see it when you are about to open an app.
 * Backup: save your limits and modes as a file.
