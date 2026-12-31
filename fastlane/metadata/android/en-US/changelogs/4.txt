@@ -1,0 +1,9 @@
+* Block now, passes and sessions keep their time if the clock changes or the phone restarts
+* Making sessions shorter also shortens the one running
+* The notice shows the time really left
+* "Stay closed" calls off a waiting request
+* Settings you turn off and on keep their values
+* The maker's battery step can be undone
+* Newly installed apps show up when you come back
+* Damaged backup files are refused
+* No checking while the screen is off
