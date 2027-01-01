@@ -183,7 +183,12 @@ class BlockerService : Service() {
         countLeaving(state, now)
         clock.count(open, state, now)?.let { due ->
             Store.update(this) { s ->
-                due.gone.fold(addSpent(due.times, s, now)) { a, pkg -> endSession(pkg, a) }
+                due.gone.entries.fold(addSpent(due.times, s, now)) { a, (pkg, unused) ->
+                    endSession(pkg, unused, a, now)
+                }
+            }
+            due.gone.forEach { (pkg, unused) ->
+                EventLog.add(this, "LEFT $pkg ${unused / 1000}s unused")
             }
         }
         clock.notices(open, state, now).forEach { (pkg, left) ->

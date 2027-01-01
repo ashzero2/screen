@@ -5,32 +5,43 @@ package io.github.ashzero2.doorkeep.core
  * at the screen.
  */
 class SessionClock {
-    /** [times] to add to today's total, and apps whose session on a daily total has ended. */
-    data class Due(val times: Map<String, Long>, val gone: List<String>)
+    /**
+     * [times] to add to today's total, and apps the user has left, with the milliseconds their
+     * session still had then.
+     */
+    data class Due(val times: Map<String, Long>, val gone: Map<String, Long>)
 
     private val unsaved = HashMap<String, Long>()
-    private val lastSeen = HashMap<String, Long>()
+    /** When each session's app was last in front. */
+    private val lastSeen = HashMap<String, Pair<Grant, Long>>()
     private var lastTick = 0L
     /** Open apps whose session still has longer to go than the notice needs. */
     private val beforeNotice = HashSet<String>()
 
     /**
-     * Adds up time in the [open] apps, and ends a session on a daily total once the user has been
-     * away for a minute. Null means there is nothing worth saving yet.
+     * Adds up time in the [open] apps, and ends a session once the user has been away for a minute.
+     * Null means there is nothing worth saving yet.
      */
     fun count(open: List<String>, state: State, now: Now): Due? {
         // A longer gap means nobody was looking, so it is not known to be time in the app.
         val passed = (now.elapsed - lastTick).coerceIn(0, MOST_GAP_MS)
         lastTick = now.elapsed
         val limits = state.limitsOn(now.local.toLocalDate())
-        val dailies = state.grants.filterValues { it.daily }.keys
-        // Forget other sessions, or the next one would seem to have been away since then.
-        lastSeen.keys.retainAll(dailies)
-        val gone = dailies.filter { now.elapsed - lastSeen.getOrPut(it) { now.elapsed } > AWAY_MS }
+        // Forget older sessions, or the next one would seem to have been away since then.
+        lastSeen.entries.retainAll { (pkg, seen) -> state.grants[pkg] == seen.first }
+        val gone = HashMap<String, Long>()
+        for ((pkg, grant) in state.grants) {
+            val away = now.elapsed - lastSeen.getOrPut(pkg) { grant to now.elapsed }.second
+            if (away > AWAY_MS)
+                gone[pkg] =
+                    grant.until.remaining(
+                        now.copy(wall = now.wall - away, elapsed = now.elapsed - away)
+                    )
+        }
         // A session can outlive its limit, and then there is nothing to count.
         val sessions = open.filter { it in state.grants && it in limits }
         for (pkg in sessions) {
-            lastSeen[pkg] = now.elapsed
+            lastSeen[pkg] = state.grants.getValue(pkg) to now.elapsed
             if ((state.passes[pkg]?.remaining(now) ?: 0) == 0L)
                 unsaved.merge(pkg, passed, Long::plus)
         }
@@ -45,7 +56,9 @@ class SessionClock {
         if (!due && gone.isEmpty()) return null
         val times = unsaved.toMap()
         unsaved.clear()
-        gone.forEach(lastSeen::remove)
+        lastSeen.keys.removeAll(gone.keys)
+        // Or a short visit later would start with a notice.
+        beforeNotice.removeAll(gone.keys)
         return Due(times, gone)
     }
 

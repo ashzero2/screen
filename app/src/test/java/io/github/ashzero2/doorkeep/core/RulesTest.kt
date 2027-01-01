@@ -115,11 +115,11 @@ class RulesTest {
     fun keptMinutesGoAtMidnightAndShrinkWithTheLimit() {
         val s = openApp("a", State(limits = mapOf("a" to Limit(2, 10))), start, 2)
         val limit = Limit(2, 10)
-        assertEquals(8, s.keptFor("a", limit, start))
-        assertEquals(0, s.keptFor("a", limit, start.plus(24 * 3_600_000L)))
+        assertEquals(480_000L, s.keptFor("a", limit, start))
+        assertEquals(0L, s.keptFor("a", limit, start.plus(24 * 3_600_000L)))
         val strict = changeLimit("a", Limit(2, 5), s, start)
-        assertEquals(5, strict.keptFor("a", Limit(2, 5), start))
-        assertEquals(0, s.keptFor("a", Limit(0, 30), start))
+        assertEquals(300_000L, strict.keptFor("a", Limit(2, 5), start))
+        assertEquals(0L, s.keptFor("a", Limit(0, 30), start))
     }
 
     @Test
@@ -532,7 +532,7 @@ class RulesTest {
         assertEquals(20 * 60_000L, open.timeLeft("a", start.plus(3 * 3_600_000L)))
         assertEquals(
             Decision.Pause(1, Limit(0, 30)),
-            decide("a", endSession("a", open), start.plus(3 * 3_600_000L)),
+            decide("a", endSession("a", 0, open, start), start.plus(3 * 3_600_000L)),
         )
     }
 
@@ -576,7 +576,7 @@ class RulesTest {
         val used = spend(30, openApp("a", daily, start), start)
         assertEquals(
             Decision.Pause(0, Limit(0, 30)),
-            decide("a", endSession("a", used), start.plus(24 * 3_600_000L)),
+            decide("a", endSession("a", 0, used, start), start.plus(24 * 3_600_000L)),
         )
     }
 
@@ -588,7 +588,7 @@ class RulesTest {
                 openApp("a", state.copy(undo = fresh), start),
                 start,
             ) // 2 opens of 5 minutes, so 10 in all
-        val changed = changeLimit("a", Limit(0, 10), endSession("a", used), start)
+        val changed = changeLimit("a", Limit(0, 10), endSession("a", 0, used, start), start)
         assertEquals(Decision.Block(null), decide("a", changed, start))
     }
 
@@ -612,11 +612,11 @@ class RulesTest {
         assertTrue(mustWait("a", null, openApp("a", state, late), after))
         val total = spend(30, openApp("a", daily, late), after)
         assertTrue(mustWait("a", null, total, after))
-        assertTrue(mustWait("a", null, endSession("a", total), after))
+        assertTrue(mustWait("a", null, endSession("a", 0, total, after), after))
         // The next day nothing has been used yet.
         assertEquals(
             false,
-            mustWait("a", null, endSession("a", total), after.plus(24 * 3_600_000L)),
+            mustWait("a", null, endSession("a", 0, total, after), after.plus(24 * 3_600_000L)),
         )
     }
 

@@ -29,7 +29,9 @@ class SessionClockTest {
                 clock.count(open, state, now)?.let { due ->
                     saves++
                     state =
-                        due.gone.fold(addSpent(due.times, state, now)) { s, p -> endSession(p, s) }
+                        due.gone.entries.fold(addSpent(due.times, state, now)) { s, (p, left) ->
+                            endSession(p, left, s, now)
+                        }
                 }
                 notices += clock.notices(open, state, now).values
             }
@@ -67,6 +69,35 @@ class SessionClockTest {
         w.state = openApp("a", w.state.copy(limits = daily.limits, spent = emptyMap()), w.now)
         w.look(10_000, listOf("a"))
         assertEquals(Decision.Allow, decide("a", w.state, w.now))
+    }
+
+    @Test
+    fun leavingEarlyKeepsTheUnusedTime() {
+        val limit = Limit(1, 5)
+        val w = Watch(openApp("a", State(limits = mapOf("a" to limit)), start), start)
+        w.look(120_000, listOf("a"))
+        w.look(50_000, emptyList())
+        // Coming straight back is still the same visit.
+        assertEquals(Decision.Allow, decide("a", w.state, w.now))
+        w.look(20_000, emptyList())
+        assertEquals(180_000L, w.state.keptFor("a", limit, w.now))
+        assertEquals(Decision.Pause(1, limit, 3), decide("a", w.state, w.now))
+        // The rest can be used to the end, and then nothing is left.
+        w.state = openApp("a", w.state, w.now)
+        w.look(181_000, listOf("a"))
+        w.look(70_000, emptyList())
+        assertEquals(Decision.Block(null), decide("a", w.state, w.now))
+    }
+
+    @Test
+    fun timeWithTheScreenOffIsKept() {
+        val limit = Limit(1, 5)
+        val w = Watch(openApp("a", State(limits = mapOf("a" to limit)), start), start)
+        w.look(60_000, listOf("a"))
+        // Nobody looks while the screen is off.
+        w.now = w.now.plus(3_600_000)
+        w.look(250, listOf("a"))
+        assertEquals(240_000L, w.state.keptFor("a", limit, w.now))
     }
 
     @Test

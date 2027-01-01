@@ -94,7 +94,7 @@ fun State.toJson(): JSONObject =
                 }
             },
         )
-        put("kept", JSONObject(kept))
+        put("keptMs", JSONObject(kept))
         put("returns", returns)
         put("passesUsed", passesUsed)
         request?.let {
@@ -191,7 +191,7 @@ fun JSONObject.toState(): State {
                     )
                 }
             },
-        kept = optJSONObject("kept")?.let { o -> o.toMap(o::getInt) }.orEmpty(),
+        kept = optJSONObject("keptMs")?.let { o -> o.toMap(o::getLong) }.orEmpty(),
         returns = optInt("returns"),
         passesUsed = optInt("passesUsed"),
         request =

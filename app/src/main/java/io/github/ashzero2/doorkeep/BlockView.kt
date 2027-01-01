@@ -169,7 +169,7 @@ class BlockView(
                 Decision.Allow -> return onAllowed()
                 is Decision.Pause ->
                     (if (d.limit.daily) daily(d, state, now)
-                        else if (ended) timeUp(d) else pause(d, state, now))
+                        else if (visit > 0) timeUp(d) else pause(d, state, now))
                         .copy(wait = state.waitFor(pkg, now), message = message(state))
                 is Decision.Block ->
                     requested(state, now)
@@ -281,11 +281,10 @@ class BlockView(
 
     private fun timeUp(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
-        val length = if (visit > 0) visit else d.limit.minutes
         val most = if (d.kept > 0) d.kept else d.limit.minutes
         return Words(
             R.drawable.owl_stand,
-            plural(R.plurals.time_up_title, length, length),
+            plural(R.plurals.time_up_title, visit, visit),
             if (d.kept > 0) plural(R.plurals.time_up_kept, d.kept, d.kept)
             else plural(R.plurals.time_up_body, left, left, name),
             plural(R.plurals.stay_for, most, most) to Action.OPEN,

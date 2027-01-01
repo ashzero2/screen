@@ -162,9 +162,9 @@ data class State(
     val opensDay: LocalDate? = null,
     val opens: Map<String, Int> = emptyMap(),
     val grants: Map<String, Grant> = emptyMap(),
-    /** Minutes left on [opensDay] of an open that was used for a shorter visit. */
-    val kept: Map<String, Int> = emptyMap(),
-    /** Visits on [opensDay] that used such minutes, and so no open. */
+    /** Milliseconds left on [opensDay] of an open that wasn't used to the end. */
+    val kept: Map<String, Long> = emptyMap(),
+    /** Visits on [opensDay] that used such time, and so no open. */
     val returns: Int = 0,
     /** Passes spent on [opensDay]. */
     val passesUsed: Int = 0,
@@ -271,10 +271,10 @@ data class State(
     fun visitsToday(now: Now) =
         if (opensDay == now.local.toLocalDate()) opens.values.sum() + returns else 0
 
-    /** Minutes still to use of an open already spent on [pkg]. Never more than one open allows. */
+    /** Milliseconds still to use of an open already spent on [pkg]. Never more than one allows. */
     fun keptFor(pkg: String, limit: Limit, now: Now) =
         if (limit.daily || opensDay != now.local.toLocalDate()) 0
-        else (kept[pkg] ?: 0).coerceAtMost(limit.minutes)
+        else (kept[pkg] ?: 0).coerceAtMost(limit.minutes * 60_000L)
 
     fun spentOn(pkg: String, now: Now) =
         if (opensDay == now.local.toLocalDate()) spent[pkg] ?: 0 else 0
@@ -330,7 +330,10 @@ fun anchorTimers(state: State, now: Now): State =
 sealed interface Decision {
     data object Allow : Decision
 
-    /** The user may still choose to open the app. [kept] minutes go first, before another open. */
+    /**
+     * The user may still choose to open the app. [kept] is how many minutes of the last open are
+     * left, rounded up. They go first, before another open.
+     */
     data class Pause(val used: Int, val limit: Limit, val kept: Int = 0) : Decision
 
     /** [by] is what closed the app, or null when today's opens are used up. */
@@ -353,11 +356,12 @@ fun decide(pkg: String, state: State, now: Now): Decision {
     // true.
     val kept = limit?.let { state.keptFor(pkg, it, now) } ?: 0
     val spent =
-        limit != null && !running && (over || !limit.daily && used >= limit.opens && kept == 0)
+        limit != null && !running && (over || !limit.daily && used >= limit.opens && kept == 0L)
     if (spent && (closed == null || closed.until < today.plusDays(1).atStartOfDay()))
         return Decision.Block(null)
     if (closed != null) return Decision.Block(closed)
-    return if (limit == null || running) Decision.Allow else Decision.Pause(used, limit, kept)
+    return if (limit == null || running) Decision.Allow
+    else Decision.Pause(used, limit, ((kept + 59_999) / 60_000).toInt())
 }
 
 /**
@@ -369,8 +373,9 @@ fun openApp(pkg: String, state: State, now: Now, minutes: Int? = null): State {
     val pause = decide(pkg, state, now) as? Decision.Pause ?: return state
     val today = now.local.toLocalDate()
     val fresh = state.countsFor(today)
-    val most = if (pause.kept > 0) pause.kept else pause.limit.minutes
-    val visit = (minutes ?: most).coerceIn(1, most)
+    val most =
+        if (pause.kept > 0) state.keptFor(pkg, pause.limit, now) else pause.limit.minutes * 60_000L
+    val visit = minutes?.let { (it * 60_000L).coerceIn(0, most) } ?: most
     return fresh.copy(
         opens = if (pause.kept > 0) fresh.opens else fresh.opens + (pkg to pause.used + 1),
         kept = fresh.kept + (pkg to if (pause.limit.daily) 0 else most - visit),
@@ -382,11 +387,11 @@ fun openApp(pkg: String, state: State, now: Now, minutes: Int? = null): State {
                     Grant(
                         Deadline.after(
                             now,
-                            if (pause.limit.daily && minutes == null) DAILY_SESSION
-                            else visit * 60_000L,
+                            if (pause.limit.daily && minutes == null) DAILY_SESSION else visit,
                         ),
                         pause.limit.daily,
-                        if (pause.limit.daily && minutes == null) 0 else visit,
+                        if (pause.limit.daily && minutes == null) 0
+                        else ((visit + 59_999) / 60_000).toInt(),
                     )),
     )
 }
@@ -403,8 +408,20 @@ fun addSpent(times: Map<String, Long>, state: State, now: Now): State =
         s.copy(spent = s.spent + times.mapValues { (pkg, ms) -> (s.spent[pkg] ?: 0) + ms })
     }
 
-/** The user left [pkg], so the door asks again next time. */
-fun endSession(pkg: String, state: State): State = state.copy(grants = state.grants - pkg)
+/** Less than this is not worth another visit. */
+private const val LEAST_KEPT_MS = 30_000L
+
+/**
+ * The user left [pkg] with [unused] milliseconds of the session to go. They are kept for later
+ * today, and the door asks again next time.
+ */
+fun endSession(pkg: String, unused: Long, state: State, now: Now): State {
+    val ended = state.copy(grants = state.grants - pkg)
+    val daily = state.grants[pkg]?.daily != false
+    // A session from before midnight has no open today to give anything back to.
+    if (daily || unused < LEAST_KEPT_MS || state.opensUsed(pkg, now) == 0) return ended
+    return ended.copy(kept = state.kept + (pkg to (state.kept[pkg] ?: 0) + unused))
+}
 
 /**
  * True when changing [pkg]'s limit to [to] has to wait until tomorrow. A stricter limit starts at
