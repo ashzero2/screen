@@ -13,6 +13,7 @@ import android.graphics.text.LineBreaker
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -69,6 +70,8 @@ class BlockView(
     private val ended: Boolean,
     private val onLeave: () -> Unit,
     private val onAllowed: () -> Unit,
+    /** Made-up rules for the preview in Settings, which stands still and does nothing. */
+    private val sample: State? = null,
 ) : FrameLayout(context) {
     private data class Words(
         val art: Int,
@@ -81,7 +84,7 @@ class BlockView(
         val counting: Boolean = false,
         val wait: Int = 0,
         val bar: Bar? = null,
-        val reason: Pair<String, String>? = null,
+        val message: Pair<String, String>? = null,
     )
 
     private enum class Action {
@@ -114,7 +117,7 @@ class BlockView(
     private var openButton: Button? = null
     private var heading: TextView? = null
     private val notices = context.getSystemService(NotificationManager::class.java)
-    private val wallpaper = Store.state(context).wallpaper
+    private val wallpaper = state().wallpaper
 
     private val refresh =
         object : Runnable {
@@ -123,6 +126,8 @@ class BlockView(
                 postDelayed(this, if (secondsToWait() > 0) 200 else 1_000)
             }
         }
+
+    private fun state() = sample ?: Store.state(context)
 
     private fun tint(id: Int) = context.tint(id, wallpaper)
 
@@ -133,9 +138,14 @@ class BlockView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (sample != null) return
         shownAt = SystemClock.elapsedRealtime()
         post(refresh)
     }
+
+    // A preview lets every touch through to the page it is on.
+    override fun onInterceptTouchEvent(event: MotionEvent) =
+        sample != null || super.onInterceptTouchEvent(event)
 
     override fun onDetachedFromWindow() {
         removeCallbacks(refresh)
@@ -144,14 +154,14 @@ class BlockView(
 
     private fun show() {
         val now = now(context)
-        val state = Store.state(context)
+        val state = state()
         val words =
             when (val d = decide(pkg, state, now)) {
                 Decision.Allow -> return onAllowed()
                 is Decision.Pause ->
                     (if (d.limit.daily) daily(d, state, now)
-                        else if (ended) timeUp(d) else pause(d))
-                        .copy(wait = state.waitFor(pkg, now), reason = reason(state))
+                        else if (ended) timeUp(d) else pause(d, state, now))
+                        .copy(wait = state.waitFor(pkg, now), message = message(state))
                 is Decision.Block ->
                     requested(state, now)
                         ?: if (askingForPass && state.passesLeft(now) > 0) pass(state, now)
@@ -184,12 +194,12 @@ class BlockView(
     }
 
     /** The user's own words, or null if they gave none. */
-    private fun reason(state: State) =
-        state.reason
+    private fun message(state: State) =
+        state.message
             .takeIf { it.isNotEmpty() }
             ?.let {
-                (if (state.name.isEmpty()) context.getString(R.string.reason_shown)
-                else context.getString(R.string.reason_shown_name, state.name)) to it
+                (if (state.name.isEmpty()) context.getString(R.string.message_from)
+                else context.getString(R.string.message_from_name, state.name)) to it
             }
 
     private fun opensBar(used: Int, limit: Limit) = Bar(used / limit.opens.toFloat(), limit.opens)
@@ -197,7 +207,17 @@ class BlockView(
     private fun plural(id: Int, count: Int, vararg args: Any) =
         resources.getQuantityString(id, count, *args)
 
-    private fun pause(d: Decision.Pause): Words {
+    /** "Last opened at 3:40 PM." on a line of its own, to go after other words, or nothing. */
+    private fun last(state: State, now: Now) =
+        state
+            .lastOpenedToday(pkg, now)
+            ?.let {
+                val time = clock(context, now.local.with(it.truncatedTo(ChronoUnit.MINUTES)))
+                "\n" + context.getString(R.string.last_opened, time)
+            }
+            .orEmpty()
+
+    private fun pause(d: Decision.Pause, state: State, now: Now): Words {
         val left = d.limit.opens - d.used
         val used =
             if (d.used == 0) context.getString(R.string.pause_unused)
@@ -205,7 +225,7 @@ class BlockView(
         return Words(
             R.drawable.owl_peek,
             context.getString(R.string.pause_title, name),
-            used + " " + plural(R.plurals.pause_left, left, left),
+            used + " " + plural(R.plurals.pause_left, left, left) + last(state, now),
             plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes) to Action.OPEN,
             bar = opensBar(d.used, d.limit),
         )
@@ -220,7 +240,7 @@ class BlockView(
                 R.string.daily_left,
                 durationText(context, left),
                 durationText(context, d.limit.minutes),
-            ),
+            ) + last(state, now),
             context.getString(R.string.open_app, name) to Action.OPEN,
             bar = Bar(state.spentOn(pkg, now) / (d.limit.minutes * 60_000f)),
         )
@@ -260,7 +280,7 @@ class BlockView(
         return Words(
             if (by == null) R.drawable.owl_sleep else R.drawable.owl_blocked,
             title,
-            body,
+            body + last(state, now),
             when {
                 left > 0 -> plural(R.plurals.pass_offer, left, left) to Action.OFFER_PASS
                 wait > 0 -> plural(R.plurals.request_offer, wait, wait) to Action.ASK
@@ -275,6 +295,7 @@ class BlockView(
                         ends = clock(context, from) to clock(context, by.until),
                     )
                 },
+            message = message(state),
         )
     }
 
@@ -289,7 +310,7 @@ class BlockView(
                 else plural(R.plurals.pass_after, after, after),
             context.getString(R.string.pass_use) to Action.USE_PASS,
             leave = R.string.pass_keep,
-            reason = reason(state),
+            message = message(state),
         )
     }
 
@@ -307,13 +328,14 @@ class BlockView(
                 ),
                 context.getString(R.string.request_stop) to Action.STOP_ASKING,
                 counting = true,
+                message = message(state),
             )
         return Words(
             R.drawable.owl_peek,
             context.getString(R.string.request_ready, name),
             plural(R.plurals.pass_body, PASS_MINUTES, PASS_MINUTES),
             plural(R.plurals.open_for, PASS_MINUTES, PASS_MINUTES) to Action.OPEN_REQUESTED,
-            reason = reason(state),
+            message = message(state),
         )
     }
 
@@ -347,8 +369,10 @@ class BlockView(
      */
     private fun layout(w: Words): View {
         val config = resources.configuration
-        val artHeight =
-            keeperHeight(config, (if (w.bar != null) 30 else 0) + (if (w.reason != null) 90 else 0))
+        // About 28 letters fit on a line.
+        val messageHeight = w.message?.let { (_, words) -> 65 + 25 * (1 + words.length / 28) } ?: 0
+        val barHeight = if (w.bar == null) 0 else if (w.bar.ends == null) 30 else 52
+        val artHeight = keeperHeight(config, barHeight + messageHeight)
         val roomy = artHeight > 180
         val sideways = config.screenHeightDp < 480
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -399,7 +423,7 @@ class BlockView(
                 )
             }
         }
-        w.reason?.let { (label, words) ->
+        w.message?.let { (label, words) ->
             content.addView(
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL

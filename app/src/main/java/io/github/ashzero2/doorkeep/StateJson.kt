@@ -5,6 +5,7 @@ import io.github.ashzero2.doorkeep.core.Grant
 import io.github.ashzero2.doorkeep.core.Later
 import io.github.ashzero2.doorkeep.core.LaterMode
 import io.github.ashzero2.doorkeep.core.Limit
+import io.github.ashzero2.doorkeep.core.MESSAGE_LENGTH
 import io.github.ashzero2.doorkeep.core.Mode
 import io.github.ashzero2.doorkeep.core.Now
 import io.github.ashzero2.doorkeep.core.REQUEST_STEPS
@@ -21,6 +22,19 @@ import org.json.JSONObject
 
 /** Raise this when the format changes, and teach [toState] to read the older one. */
 private const val FORMAT = 1
+
+/**
+ * Up to 0.1.2 the door said "You wanted this time for" above one of these words. Now the message
+ * stands alone, so they become whole sentences. The user's own words stay as they were.
+ */
+private val OLD_REASONS =
+    mapOf(
+        "Sleep" to "I want this time for sleep.",
+        "Studies" to "I want this time for my studies.",
+        "Family" to "I want this time for my family.",
+        "Prayer" to "I want this time for prayer.",
+        "Exercise" to "I want this time for exercise.",
+    )
 
 fun State.toJson(): JSONObject =
     JSONObject().apply {
@@ -101,7 +115,12 @@ fun State.toJson(): JSONObject =
         put("wait", wait)
         put("warn", warn)
         put("name", name)
-        put("reason", reason)
+        put("message", message)
+        put(
+            "lastOpened",
+            JSONObject().also { o -> lastOpened.forEach { (pkg, t) -> o.put(pkg, t.toString()) } },
+        )
+        put("showLast", showLast)
         put("wallpaper", wallpaper)
         put("makerBattery", makerBattery)
         put(
@@ -187,16 +206,20 @@ fun JSONObject.toState(): State {
         wait = optInt("wait", 5),
         warn = optInt("warn", 2),
         name = optString("name"),
-        reason = optString("reason"),
+        message =
+            if (has("message")) getString("message")
+            else optString("reason").let { OLD_REASONS[it] ?: it },
+        lastOpened =
+            optJSONObject("lastOpened")
+                ?.let { o -> o.toMap { LocalTime.parse(o.getString(it)) } }
+                .orEmpty(),
+        showLast = optBoolean("showLast", true),
         wallpaper = optBoolean("wallpaper"),
         makerBattery = optBoolean("makerBattery"),
     )
 }
 
-/**
- * Only the limits and modes in force. Today's counts and the user's name and reason stay on the
- * phone.
- */
+/** Only the limits and modes in force. Today's counts and the user's name stay on the phone. */
 fun State.toBackup(now: Now): String =
     State(
             limits = limitsOn(now.local.toLocalDate()),
@@ -204,6 +227,8 @@ fun State.toBackup(now: Now): String =
             wait = wait,
             warn = warn,
             requestWait = requestWait,
+            message = message,
+            showLast = showLast,
         )
         .toJson()
         .put("backup", "doorkeep")
@@ -226,6 +251,7 @@ fun readBackup(text: String, never: Set<String>): State {
     require(
         s.wait in WAIT_GROWS..60 &&
             s.warn in 0..60 &&
+            s.message.length <= MESSAGE_LENGTH &&
             (s.requestWait == 0 || s.requestWait in REQUEST_STEPS) &&
             s.limits.values.all { it.opens in 0..MOST_OPENS && it.minutes in 1..DAY_MINUTES } &&
             s.modes.all { (id, m) ->
@@ -243,6 +269,8 @@ fun readBackup(text: String, never: Set<String>): State {
         wait = s.wait,
         warn = s.warn,
         requestWait = s.requestWait,
+        message = s.message,
+        showLast = s.showLast,
     )
 }
 

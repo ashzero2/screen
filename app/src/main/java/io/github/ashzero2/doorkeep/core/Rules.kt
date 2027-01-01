@@ -127,6 +127,9 @@ const val UNDO_MINUTES = 10
 /** The user still needs [pkg] with no passes left. It can be opened from [ready] to [expires]. */
 data class Request(val pkg: String, val ready: Deadline, val expires: Deadline)
 
+/** The longest message, so it fits at the door. */
+const val MESSAGE_LENGTH = 80
+
 /** The wait at the door starts at 3 seconds and grows with every open that day. */
 const val WAIT_GROWS = -1
 
@@ -158,9 +161,12 @@ data class State(
     val wait: Int = 5,
     /** Minutes before the end of a session to send a notice. 0 sends none. */
     val warn: Int = 2,
-    /** What to call the user, and what they want their time for. Either may be empty. */
+    /** What to call the user, and their own words for every door. Either may be empty. */
     val name: String = "",
-    val reason: String = "",
+    val message: String = "",
+    /** When each app was last opened on [opensDay], and whether the door says so. */
+    val lastOpened: Map<String, LocalTime> = emptyMap(),
+    val showLast: Boolean = true,
     /** Take the colours from the phone's wallpaper instead of the app's purple. */
     val wallpaper: Boolean = false,
     /**
@@ -254,6 +260,15 @@ data class State(
         else session
     }
 
+    /**
+     * When [pkg] was last opened today, or null if it wasn't or the user doesn't want to see it.
+     */
+    fun lastOpenedToday(pkg: String, now: Now): LocalTime? =
+        // After the clock is moved back, the saved time can still be to come.
+        lastOpened[pkg]?.takeIf {
+            showLast && opensDay == now.local.toLocalDate() && it <= now.local.toLocalTime()
+        }
+
     fun waitFor(pkg: String, now: Now) =
         if (wait == WAIT_GROWS) (3 + 3 * opensUsed(pkg, now)).coerceAtMost(15) else wait
 
@@ -317,6 +332,7 @@ fun openApp(pkg: String, state: State, now: Now): State {
     val fresh = state.countsFor(today)
     return fresh.copy(
         opens = fresh.opens + (pkg to pause.used + 1),
+        lastOpened = fresh.lastOpened + (pkg to now.local.toLocalTime()),
         grants =
             state.grants +
                 (pkg to
@@ -408,6 +424,7 @@ private fun State.countsFor(today: LocalDate) =
             requestsUsed = 0,
             left = 0,
             spent = emptyMap(),
+            lastOpened = emptyMap(),
         )
 
 /** Counts one time the user saw the door and went elsewhere. */
@@ -422,6 +439,7 @@ fun usePass(pkg: String, state: State, now: Now): State {
     val fresh = state.countsFor(now.local.toLocalDate())
     return fresh.copy(
         passesUsed = fresh.passesUsed + 1,
+        lastOpened = fresh.lastOpened + (pkg to now.local.toLocalTime()),
         passes = fresh.passes + (pkg to Deadline.after(now, PASS_MINUTES * 60_000L)),
     )
 }
@@ -455,6 +473,7 @@ fun openRequested(pkg: String, state: State, now: Now): State {
     return fresh.copy(
         request = null,
         requestsUsed = fresh.requestsUsed + 1,
+        lastOpened = fresh.lastOpened + (pkg to now.local.toLocalTime()),
         passes = fresh.passes + (pkg to Deadline.after(now, PASS_MINUTES * 60_000L)),
     )
 }
@@ -520,7 +539,13 @@ fun restore(backup: State, state: State, now: Now): State {
     val ids = state.modesAt(now.local).keys + backup.modes.keys
     val limited = pkgs.fold(state) { s, pkg -> changeLimit(pkg, backup.limits[pkg], s, now) }
     return ids.fold(limited) { s, id -> changeMode(id, backup.modes[id], s, now) }
-        .copy(wait = backup.wait, warn = backup.warn)
+        .copy(
+            wait = backup.wait,
+            warn = backup.warn,
+            showLast = backup.showLast,
+            // Older backups have none, and that must not wipe the one here.
+            message = backup.message.ifEmpty { state.message },
+        )
         .let {
             if (requestWaitLocked(backup.requestWait, state, now)) it
             else changeRequestWait(backup.requestWait, it)

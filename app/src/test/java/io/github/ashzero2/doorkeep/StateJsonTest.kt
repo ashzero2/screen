@@ -23,20 +23,26 @@ import org.junit.Test
 
 class StateJsonTest {
     @Test
-    fun aBackupLeavesOutNameAndReason() {
-        val text =
-            State(name = "Sam", reason = "Sleep")
-                .toBackup(Now(0, 0, 1, LocalDateTime.of(2026, 12, 27, 9, 0)))
-        assertEquals("" to "", readBackup(text, emptySet()).run { name to reason })
+    fun aBackupHasTheMessageButNotTheName() {
+        val s = State(name = "Sam", message = "Call Mum", showLast = false)
+        assertEquals(s.copy(name = ""), readBackup(s.toBackup(now), emptySet()))
     }
 
     @Test
-    fun restoringKeepsNameAndReason() {
-        val now = Now(0, 0, 1, LocalDateTime.of(2026, 12, 27, 9, 0))
-        assertEquals(
-            "Sam" to "Sleep",
-            restore(State(), State(name = "Sam", reason = "Sleep"), now).run { name to reason },
-        )
+    fun restoringOnlyReplacesTheMessageWithAnother() {
+        val here = State(name = "Sam", message = "Call Mum")
+        assertEquals(here, restore(State(), here, now))
+        assertEquals("Read", restore(State(message = "Read"), here, now).message)
+    }
+
+    /** Before the message there was a reason, which the door finished as a sentence. */
+    @Test
+    fun anOldReasonBecomesTheMessage() {
+        fun read(reason: String) =
+            State().toJson().apply { remove("message") }.put("reason", reason).toState().message
+        assertEquals("I want this time for sleep.", read("Sleep"))
+        assertEquals("Finish my thesis", read("Finish my thesis"))
+        assertEquals("", read(""))
     }
 
     private fun roundTrip(s: State) = JSONObject(s.toJson().toString()).toState()
@@ -100,7 +106,9 @@ class StateJsonTest {
                 wait = WAIT_GROWS,
                 warn = 5,
                 name = "Sam",
-                reason = "Sleep",
+                message = "Sleep",
+                lastOpened = mapOf("a" to LocalTime.of(15, 40, 12)),
+                showLast = false,
                 wallpaper = true,
                 makerBattery = true,
                 passes = mapOf("b" to Deadline(4, 5, 6)),
@@ -126,6 +134,8 @@ class StateJsonTest {
                         "requestsUsed",
                         "requestWait",
                         "undo",
+                        "lastOpened",
+                        "showLast",
                     )
                     .forEach(::remove)
             }
@@ -199,6 +209,7 @@ class StateJsonTest {
                 huge,
                 hugeId.toBackup(now),
                 longName.toBackup(now),
+                State(message = "x".repeat(81)).toBackup(now),
             )) assertThrows(
             text,
             Exception::class.java,

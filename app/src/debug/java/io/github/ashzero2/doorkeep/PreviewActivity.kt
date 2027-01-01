@@ -136,7 +136,7 @@ class PreviewActivity : ComponentActivity() {
                     "needs" -> Checklist(needs(intent.getIntExtra("on", 2)), true, {}, {}, null, {})
                     "settings" ->
                         SettingsScreen(
-                            state.copy(name = "Sam", reason = "Sleep"),
+                            state.copy(name = "Sam", message = "Call Mum first."),
                             now(this),
                             needs(5),
                             null,

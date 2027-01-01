@@ -310,7 +310,7 @@
     <string name="need_notifications">Notifications</string>
     <string name="need_notifications_body">Tells you when your time is nearly up, and if blocking ever stops.</string>
     <string name="backup_save">Save a backup</string>
-    <string name="backup_save_body">Your limits, modes and door settings, as a file. Not your name, reason or colours.</string>
+    <string name="backup_save_body">Your limits, modes, message and door settings, as a file. Not your name or colours.</string>
     <string name="backup_restore">Restore a backup</string>
     <string name="backup_restore_body">Replaces the limits, modes and door settings here now</string>
     <string name="backup_saved">Backup saved.</string>
@@ -391,7 +391,6 @@
     <string name="minutes_a_day">minutes a day</string>
     <string name="limit_saves">You get back about %1$s a week.</string>
 
-    <string name="settings_door">At the door</string>
     <string name="wait_title">Wait before opening</string>
     <string name="wait_none">No wait</string>
     <string name="wait_grows">Longer with each open, 3 to 15 seconds</string>
@@ -430,22 +429,35 @@
     <string name="limit_usual">%1$s now</string>
     <string name="limit_after">%1$s with this limit</string>
 
+    <string name="settings_blocking">Blocking</string>
+    <string name="door">The door</string>
+    <string name="door_row">Your message and the wait</string>
+    <string name="door_preview">A small picture of your door</string>
+    <string name="message_title">Your message</string>
+    <string name="message_none">None yet. Write one for every door.</string>
+    <string name="message_from">A note to yourself</string>
+    <string name="message_from_name">%1$s, a note to yourself</string>
+    <string name="message_about">It’s on the door of every limited app, open or closed.</string>
+    <string name="show_last">Show when you last opened it</string>
+    <string name="last_opened">Last opened at %1$s.</string>
+    <string name="you_message">What should the door remind you of?</string>
+    <string name="idea_sleep">Sleep</string>
+    <string name="idea_sleep_words">I want this time for sleep.</string>
+    <string name="idea_study">Studies</string>
+    <string name="idea_study_words">I want this time for my studies.</string>
+    <string name="idea_family">Family</string>
+    <string name="idea_family_words">I want this time for my family.</string>
+    <string name="idea_prayer">Prayer</string>
+    <string name="idea_prayer_words">I want this time for prayer.</string>
+    <string name="idea_exercise">Exercise</string>
+    <string name="idea_exercise_words">I want this time for exercise.</string>
+    <string name="idea_question">A question</string>
+    <string name="idea_question_words">Is this what I want to do right now?</string>
+
     <string name="skip">Skip</string>
     <string name="you_name">What should the owl call you?</string>
     <string name="you_name_label">Your name</string>
-    <string name="you_reason">What do you want the time for?</string>
-    <string name="you_private">You’ll see this when you’re about to open a limited app. It never leaves your phone.</string>
-    <string name="reason_sleep">Sleep</string>
-    <string name="reason_study">Studies</string>
-    <string name="reason_family">Family</string>
-    <string name="reason_prayer">Prayer</string>
-    <string name="reason_exercise">Exercise</string>
-    <string name="reason_own">Write my own</string>
-    <string name="reason_label">Your reason</string>
-    <string name="reason_shown">You wanted this time for</string>
-    <string name="reason_shown_name">%1$s, you wanted this time for</string>
-    <string name="you_row">Name and reason</string>
-    <string name="you_row_empty">The owl can remind you what you want your time for</string>
+    <string name="you_row_empty">What should the owl call you?</string>
 
     <string name="needs_title">Let Doorkeep do its job</string>
     <string name="needs_done">%1$d of %2$d done</string>
@@ -465,6 +477,5 @@
     <string name="backup">Back up or restore</string>
     <string name="about">About</string>
     <string name="source_where">On GitHub</string>
-    <string name="you_row_reason">You want your time for: %1$s</string>
     <string name="mode_times">%1$s to %2$s</string>
 </resources>

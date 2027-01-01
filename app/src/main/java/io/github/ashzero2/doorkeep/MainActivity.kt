@@ -45,6 +45,7 @@ import io.github.ashzero2.doorkeep.ui.Access
 import io.github.ashzero2.doorkeep.ui.AppPicker
 import io.github.ashzero2.doorkeep.ui.Checklist
 import io.github.ashzero2.doorkeep.ui.CloseFor
+import io.github.ashzero2.doorkeep.ui.DoorScreen
 import io.github.ashzero2.doorkeep.ui.FIRST_OWN_MODE
 import io.github.ashzero2.doorkeep.ui.FirstApps
 import io.github.ashzero2.doorkeep.ui.Guess
@@ -52,6 +53,7 @@ import io.github.ashzero2.doorkeep.ui.Home
 import io.github.ashzero2.doorkeep.ui.Intro
 import io.github.ashzero2.doorkeep.ui.Licences
 import io.github.ashzero2.doorkeep.ui.LimitScreen
+import io.github.ashzero2.doorkeep.ui.MessageScreen
 import io.github.ashzero2.doorkeep.ui.ModeScreen
 import io.github.ashzero2.doorkeep.ui.ModesScreen
 import io.github.ashzero2.doorkeep.ui.Need
@@ -231,8 +233,8 @@ class MainActivity : ComponentActivity() {
     /**
      * The open screens, newest last: "intro", "guess", "look", "reveal", "you", "first",
      * "firstApps", "firstLimit", "access", "ready:<package>", "apps", "limit:<package>", "home",
-     * "modes", "mode", "modeApps", "usage", "settings", "licences", "closeFor:<mode id, or 0 for
-     * Block now>".
+     * "modes", "mode", "modeApps", "usage", "settings", "door", "message", "licences",
+     * "closeFor:<mode id, or 0 for Block now>".
      */
     @Composable
     private fun Screens(s: Snapshot) {
@@ -309,11 +311,15 @@ class MainActivity : ComponentActivity() {
                     }
             "reveal" -> Reveal(guess * 30, average, ::back) { go("you") }
             "you" ->
-                You(s.state.name, s.state.reason, ::back, if (setUp) null else ({ go("first") })) {
-                    name,
-                    reason ->
-                    change { it.copy(name = name, reason = reason) }
-                    if (setUp) back() else go("first")
+                You(s.state.name, s.state.message, ::back, { go("first") }) { name, message ->
+                    change { it.copy(name = name, message = message) }
+                    go("first")
+                }
+            "door" -> DoorScreen(s.state, ::back, { go("message") }, ::change)
+            "message" ->
+                MessageScreen(s.state.message, ::back) { message ->
+                    change { it.copy(message = message) }
+                    back()
                 }
             "first" ->
                 FirstApps(
@@ -449,7 +455,7 @@ class MainActivity : ComponentActivity() {
                     news.message,
                     version,
                     ::change,
-                    { go("you") },
+                    { go("door") },
                     { go("access") },
                     save = {
                         news.message = null

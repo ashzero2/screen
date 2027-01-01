@@ -65,7 +65,7 @@ fun SettingsScreen(
     message: String?,
     version: String,
     set: ((State) -> State) -> Unit,
-    you: () -> Unit,
+    door: () -> Unit,
     permissions: () -> Unit,
     save: () -> Unit,
     restore: () -> Unit,
@@ -78,7 +78,6 @@ fun SettingsScreen(
     Page(nav = nav) {
         var asking by rememberSaveable { mutableStateOf("") }
         // Switching off and on again gives back the same time.
-        val lastWait = lastOn("lastWait", state.wait, State().wait)
         val lastWarn = lastOn("lastWarn", state.warn, State().warn)
         val lastRequest = lastOn("lastRequest", state.requestWait, State().requestWait)
         // With the passes gone, an easier choice would be a way round the door.
@@ -96,25 +95,20 @@ fun SettingsScreen(
         Group(Modifier.padding(top = 14.dp)) {
             GroupRow(
                 R.drawable.ic_person,
-                state.name.ifEmpty { stringResource(R.string.you_row) },
-                if (state.reason.isEmpty()) stringResource(R.string.you_row_empty)
-                else stringResource(R.string.you_row_reason, state.reason),
-                you,
+                stringResource(R.string.you_name_label),
+                state.name.ifEmpty { stringResource(R.string.you_row_empty) },
+                { asking = "name" },
             )
         }
         val head = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
-        Section(stringResource(R.string.settings_door), head)
+        Section(stringResource(R.string.settings_blocking), head)
         Group {
             GroupRow(
-                R.drawable.ic_timer,
-                stringResource(R.string.wait_title),
-                waitLabel(state.wait),
-                { asking = "wait" },
-            ) {
-                Toggle(state.wait != 0, R.string.wait_title) { on ->
-                    set { it.copy(wait = if (on) lastWait else 0) }
-                }
-            }
+                R.drawable.ic_status,
+                stringResource(R.string.door),
+                state.message.ifEmpty { stringResource(R.string.door_row) },
+                door,
+            )
             GroupRow(
                 R.drawable.ic_notifications,
                 stringResource(R.string.warn_title),
@@ -181,16 +175,7 @@ fun SettingsScreen(
         }
         val close = { asking = "" }
         when (asking) {
-            "wait" ->
-                Options(
-                    R.string.wait_title,
-                    listOf(0, 3, 5, 10, 20, WAIT_GROWS),
-                    state.wait,
-                    { waitLabel(it) },
-                    close,
-                ) { v ->
-                    set { it.copy(wait = v) }
-                }
+            "name" -> NameDialog(state.name, close) { v -> set { it.copy(name = v) } }
             "warn" ->
                 Options(
                     R.string.warn_title,
@@ -240,14 +225,14 @@ fun SettingsScreen(
 
 /** The last value of a setting that wasn't off, or [first]. Kept after leaving Settings. */
 @Composable
-private fun lastOn(key: String, now: Int, first: Int): Int {
+internal fun lastOn(key: String, now: Int, first: Int): Int {
     val prefs = Store.prefs(LocalContext.current)
     LaunchedEffect(now) { if (now != 0) prefs.edit().putInt(key, now).apply() }
     return if (now != 0) now else prefs.getInt(key, first)
 }
 
 @Composable
-private fun Toggle(
+internal fun Toggle(
     on: Boolean,
     label: Int,
     enabled: Boolean = true,
@@ -291,7 +276,7 @@ private fun Actions(title: Int, close: () -> Unit, actions: List<Triple<Int, Int
     )
 
 @Composable
-private fun waitLabel(seconds: Int) =
+internal fun waitLabel(seconds: Int) =
     when (seconds) {
         0 -> stringResource(R.string.wait_none)
         WAIT_GROWS -> stringResource(R.string.wait_grows)
@@ -310,7 +295,7 @@ private fun requestLabel(minutes: Int) =
 
 /** One choice from a few. Picking one is enough, so there is no button to confirm. */
 @Composable
-private fun Options(
+internal fun Options(
     title: Int,
     values: List<Int>,
     now: Int,

@@ -44,10 +44,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import io.github.ashzero2.doorkeep.R
 import io.github.ashzero2.doorkeep.appLabel
+import io.github.ashzero2.doorkeep.core.MESSAGE_LENGTH
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -253,99 +255,130 @@ fun Bar(label: String, value: String, part: Float, color: Color, modifier: Modif
         )
     }
 
-/** Longest name and reason, so both fit at the door. */
+/** The longest name, so it fits at the door. */
 private const val NAME_LENGTH = 20
-private const val REASON_LENGTH = 60
 
-/**
- * What to call the user and what they want their time for, shown back to them at the door. [skip]
- * is null outside setup.
- */
+/** What to call the user and the message they will see at the door. Part of setup. */
 @Composable
 fun You(
     name: String,
-    reason: String,
+    message: String,
     back: () -> Unit,
-    skip: (() -> Unit)?,
+    skip: () -> Unit,
     save: (String, String) -> Unit,
 ) {
-    val ready =
-        listOf(
-                R.string.reason_sleep,
-                R.string.reason_study,
-                R.string.reason_family,
-                R.string.reason_prayer,
-                R.string.reason_exercise,
-            )
-            .map { stringResource(it) }
     var called by rememberSaveable { mutableStateOf(name) }
-    var wants by rememberSaveable { mutableStateOf(reason) }
-    var own by rememberSaveable { mutableStateOf(reason.isNotEmpty() && reason !in ready) }
+    var words by rememberSaveable { mutableStateOf(message) }
     Page(
         back,
         bottom = {
-            // Skipping and leaving both empty mean the same, so setup only offers one of them at a
-            // time.
-            val empty = called.isBlank() && wants.isBlank()
-            if (skip != null && empty) LineButton(stringResource(R.string.skip), skip)
-            else
-                MainButton(stringResource(if (skip == null) R.string.save else R.string.next)) {
-                    save(called.trim(), wants.trim())
-                }
+            // Skipping and leaving both empty mean the same, so only one is offered at a time.
+            if (called.isBlank() && words.isBlank()) LineButton(stringResource(R.string.skip), skip)
+            else MainButton(stringResource(R.string.next)) { save(called.trim(), words.trim()) }
         },
     ) {
-        if (skip != null && !isCompact())
-            KeeperArt(Keeper.CURIOUS, roomForKeeper() / 2, Modifier.padding(bottom = 12.dp))
+        if (!isCompact())
+            KeeperArt(Keeper.CURIOUS, roomForKeeper() * 2 / 5, Modifier.padding(bottom = 12.dp))
         Title(stringResource(R.string.you_name))
         Field(called, stringResource(R.string.you_name_label), Modifier.padding(top = 12.dp)) {
             called = it.take(NAME_LENGTH)
         }
         Title(
-            stringResource(R.string.you_reason),
-            Modifier.padding(top = 28.dp, bottom = 8.dp),
+            stringResource(R.string.you_message),
+            Modifier.padding(top = 28.dp),
             MaterialTheme.typography.headlineSmall,
         )
-        FlowRow(
-            Modifier.fillMaxWidth().selectableGroup(),
-            Arrangement.spacedBy(8.dp),
-            Arrangement.spacedBy(8.dp),
-        ) {
-            ready.forEach { r ->
-                Chip(!own && wants == r, r) {
-                    wants = if (!own && wants == r) "" else r
-                    own = false
-                }
-            }
-            Chip(own, stringResource(R.string.reason_own)) {
-                if (!own) {
-                    own = true
-                    wants = ""
-                }
-            }
-        }
-        if (own)
-            Field(wants, stringResource(R.string.reason_label), Modifier.padding(top = 12.dp)) {
-                wants = it.take(REASON_LENGTH)
-            }
+        MessageField(words) { words = it }
+    }
+}
+
+/** Changes the message later, from Settings. Empty shows none. */
+@Composable
+fun MessageScreen(message: String, back: () -> Unit, save: (String) -> Unit) {
+    var words by rememberSaveable { mutableStateOf(message) }
+    Page(
+        back,
+        bottom = { MainButton(stringResource(R.string.save)) { save(words.trim()) } },
+    ) {
+        Title(stringResource(R.string.message_title))
+        MessageField(words) { words = it }
         Soft(
-            stringResource(R.string.you_private),
+            stringResource(R.string.message_about),
             Modifier.padding(top = 16.dp),
             MaterialTheme.typography.bodySmall,
         )
     }
 }
 
+/** The message, with a few to start from. Picking one fills the field, so it can be changed. */
 @Composable
-private fun Field(value: String, label: String, modifier: Modifier, change: (String) -> Unit) =
+private fun MessageField(words: String, change: (String) -> Unit) {
+    val ideas =
+        listOf(
+                R.string.idea_sleep to R.string.idea_sleep_words,
+                R.string.idea_study to R.string.idea_study_words,
+                R.string.idea_family to R.string.idea_family_words,
+                R.string.idea_prayer to R.string.idea_prayer_words,
+                R.string.idea_exercise to R.string.idea_exercise_words,
+                R.string.idea_question to R.string.idea_question_words,
+            )
+            .map { (label, text) -> stringResource(label) to stringResource(text) }
+    Field(
+        words,
+        stringResource(R.string.message_title),
+        Modifier.padding(top = 12.dp, bottom = 12.dp),
+        oneLine = false,
+    ) {
+        // It wraps on the screen, but is kept as one line.
+        change(it.replace('\n', ' ').take(MESSAGE_LENGTH))
+    }
+    FlowRow(
+        Modifier.fillMaxWidth().selectableGroup(),
+        Arrangement.spacedBy(8.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        ideas.forEach { (label, text) ->
+            Chip(words == text, label) { change(if (words == text) "" else text) }
+        }
+    }
+}
+
+@Composable
+fun NameDialog(name: String, close: () -> Unit, save: (String) -> Unit) {
+    var called by rememberSaveable { mutableStateOf(name) }
+    Ask(
+        stringResource(R.string.you_name),
+        close,
+        {
+            save(called.trim())
+            close()
+        },
+        R.string.save,
+    ) {
+        Field(called, stringResource(R.string.you_name_label), Modifier) {
+            called = it.take(NAME_LENGTH)
+        }
+    }
+}
+
+@Composable
+private fun Field(
+    value: String,
+    label: String,
+    modifier: Modifier,
+    oneLine: Boolean = true,
+    change: (String) -> Unit,
+) =
     OutlinedTextField(
         value,
         change,
         modifier.fillMaxWidth(),
-        singleLine = true,
+        singleLine = oneLine,
         label = { Text(label) },
         shape = RoundedCornerShape(16.dp),
         textStyle = MaterialTheme.typography.bodyLarge,
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+        keyboardOptions =
+            KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         colors =
             OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = tint(R.color.surface),

@@ -53,7 +53,7 @@ class TestReceiver : BroadcastReceiver() {
                 passesUsed = intent.getIntExtra("passesUsed", 0),
                 requestWait = intent.getIntExtra("requestWait", 1),
                 name = intent.getStringExtra("name").orEmpty(),
-                reason = intent.getStringExtra("reason").orEmpty(),
+                message = intent.getStringExtra("message").orEmpty(),
                 timed =
                     if (block > 0)
                         listOf(

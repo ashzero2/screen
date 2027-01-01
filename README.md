@@ -28,14 +28,14 @@ or go in for a few minutes.
 ## What it does
 
 - **Daily limits.** Allow a number of opens of a few minutes each, or one total for the day.
-- **The door.** A short wait before each limited app, with your own reason written on it.
+- **The door.** A short wait before each limited app, with your own message on it and when you last opened the app.
 - **A notice before time is up**, so you can finish what you are doing.
 - **Modes.** Close a set of apps on a schedule, for work, study, prayer or sleep.
 - **Block now.** Close your limited apps for a while. It can't be cut short.
 - **Emergency passes.** Two a day, five minutes each. After that you can ask for an app and wait.
 - **Usage.** See your past week, today by app, and how often you turned back at the door.
 - **Your look.** Light, dark, or your wallpaper's colours.
-- **Backup.** Save your limits and modes as a file.
+- **Backup.** Save your limits, modes and message as a file.
 
 ## Install
 

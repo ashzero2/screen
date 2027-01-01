@@ -69,6 +69,21 @@ class RulesTest {
     }
 
     @Test
+    fun theDoorKnowsWhenAnAppWasLastOpenedToday() {
+        val open = openApp("a", state, start)
+        val later = start.plus(3_600_000)
+        assertNull(state.lastOpenedToday("a", start))
+        assertEquals(LocalTime.NOON, open.lastOpenedToday("a", later))
+        assertNull(open.lastOpenedToday("b", later))
+        assertNull(open.copy(showLast = false).lastOpenedToday("a", later))
+        assertNull(open.lastOpenedToday("a", start.plus(24 * 3_600_000L)))
+        assertNull(open.lastOpenedToday("a", start.copy(local = noon.minusHours(1))))
+        // A pass opens the app too.
+        val shut = closeFor(60, null, state, start)
+        assertEquals(LocalTime.NOON, usePass("a", shut, start).lastOpenedToday("a", later))
+    }
+
+    @Test
     fun appsKeepTheirOwnLimits() {
         val two = State(limits = mapOf("a" to Limit(1, 5), "b" to Limit(3, 10)))
         val s = openApp("a", two, start)
