@@ -129,7 +129,7 @@ private fun ColumnScope.DoorPreview(state: State) {
     ) {
         key(sample, config) {
             AndroidView(
-                { BlockView(previewContext(it, config), pkg, false, {}, {}, sample) },
+                { BlockView(previewContext(it, config), pkg, false, {}, {}, sample = sample) },
                 Modifier.requiredSize(PREVIEW_WIDTH.dp, PREVIEW_HEIGHT.dp).graphicsLayer {
                     scaleX = PREVIEW_SCALE
                     scaleY = PREVIEW_SCALE

@@ -44,6 +44,8 @@ class BlockerService : Service() {
         val detectedAt: Long,
         val midSession: Boolean,
         val asks: Boolean,
+        /** When the door went up, in elapsed milliseconds. Its wait counts from here. */
+        val since: Long,
     ) {
         /** True once the user has gone in or gone elsewhere. */
         var settled = false
@@ -338,13 +340,21 @@ class BlockerService : Service() {
                 // opening.
                 (current.shown || openedAt - current.openedAt > SAME_OPENING_MS)
         if (current == null || current.pkg != pkg || pkg in allowed || reopened) {
+            // An app that is still loading can come to the front again under the same door.
+            val same = current?.takeIf {
+                it.pkg == pkg &&
+                    pkg !in allowed &&
+                    !it.settled &&
+                    now.elapsed - it.since < SAME_DOOR_MS
+            }
             current =
                 Attempt(
                     pkg,
                     openedAt,
                     now.wall,
-                    midSession = pkg in allowed,
+                    midSession = same?.midSession ?: (pkg in allowed),
                     asks = decide(pkg, Store.state(this), now) is Decision.Pause,
+                    since = same?.since ?: now.elapsed,
                 )
             attempt = current
         }
@@ -356,8 +366,9 @@ class BlockerService : Service() {
         current.tries++
         // The overlay covers at once. The activity takes over underneath and makes the app pause.
         val ended = current.midSession && pkg in Store.state(this).grants
-        main.post { showOverlay(pkg, ended) }
-        startActivity(BlockActivity.intent(this, pkg, ended))
+        val since = current.since
+        main.post { showOverlay(pkg, ended, since) }
+        startActivity(BlockActivity.intent(this, pkg, ended, since))
     }
 
     /** True in the short time between the app pausing and the block activity being drawn. */
@@ -384,7 +395,7 @@ class BlockerService : Service() {
             )
     }
 
-    private fun showOverlay(pkg: String, ended: Boolean) {
+    private fun showOverlay(pkg: String, ended: Boolean, since: Long) {
         if (overlay?.pkg == pkg || attempt?.pkg != pkg) return
         if (decide(pkg, Store.state(this), now(this)) == Decision.Allow) return
         val view =
@@ -400,6 +411,7 @@ class BlockerService : Service() {
                     BlockActivity.current?.finish()
                     hideOverlay()
                 },
+                since = since,
             )
         // Cover the whole screen, bars included, and keep our own text clear of them.
         view.setOnApplyWindowInsetsListener { v, insets ->
@@ -549,6 +561,7 @@ class BlockerService : Service() {
         private const val MAX_TRIES = 3
         private const val RETRY_MS = 800L
         private const val SAME_OPENING_MS = 3_000L
+        private const val SAME_DOOR_MS = 10_000L
         const val HEALTH_MS = 15_000L
         private const val ALARM_WINDOW_MS = 60_000L
         private const val NOTICE_READY = 4

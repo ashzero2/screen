@@ -72,6 +72,8 @@ class BlockView(
     private val ended: Boolean,
     private val onLeave: () -> Unit,
     private val onAllowed: () -> Unit,
+    /** When this door went up, in elapsed milliseconds. The overlay and the activity share it. */
+    private val since: Long = 0,
     /** Made-up rules for the preview in Settings, which stands still and does nothing. */
     private val sample: State? = null,
 ) : FrameLayout(context) {
@@ -113,7 +115,6 @@ class BlockView(
 
     private val name = appLabel(context, pkg)
     private var shown: Words? = null
-    private var shownAt = 0L
     /**
      * When the words last changed, so a tap meant for the old button does nothing on the new one.
      */
@@ -148,7 +149,6 @@ class BlockView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (sample != null) return
-        shownAt = SystemClock.elapsedRealtime()
         post(refresh)
     }
 
@@ -211,7 +211,7 @@ class BlockView(
     /** Whole seconds until the door can be opened. Leaving never has to wait. */
     private fun secondsToWait(): Int {
         val wait = (shown?.wait ?: 0) * 1_000L
-        val passed = if (shownAt == 0L) 0 else SystemClock.elapsedRealtime() - shownAt
+        val passed = if (sample != null) 0 else SystemClock.elapsedRealtime() - since
         return ((wait - passed + 999) / 1_000).coerceAtLeast(0).toInt()
     }
 
@@ -385,7 +385,7 @@ class BlockView(
     private fun act(action: Action, minutes: Int? = null) {
         // The door can appear, or change, under a finger that was busy. Don't let that tap spend
         // anything.
-        val since = SystemClock.elapsedRealtime() - maxOf(shownAt, changedAt)
+        val since = SystemClock.elapsedRealtime() - changedAt
         if (since <= STRAY_TAP_MS) return
         when (action) {
             Action.OPEN -> Store.open(context, pkg, minutes)

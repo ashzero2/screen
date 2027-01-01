@@ -39,8 +39,12 @@ class BlockActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val same =
+            intent.getStringExtra("pkg") == pkg &&
+                intent.getLongExtra("since", 0) == this.intent.getLongExtra("since", 0)
         setIntent(intent)
-        render()
+        // The blocker asks again until the app is covered. That must not rebuild the door.
+        if (same) reportDrawn() else render()
     }
 
     private fun render() {
@@ -52,12 +56,19 @@ class BlockActivity : Activity() {
                     intent.getBooleanExtra("ended", false),
                     onLeave = ::leave,
                     onAllowed = ::finish,
+                    since = intent.getLongExtra("since", 0),
                 )
                 .apply { fitsSystemWindows = true }
         )
+        reportDrawn()
+    }
+
+    private fun reportDrawn() {
+        val pkg = pkg ?: return
         window.decorView.viewTreeObserver.registerFrameCommitCallback {
             BlockerService.running?.onBlockDrawn(pkg, "activity")
         }
+        window.decorView.invalidate()
     }
 
     override fun onStart() {
@@ -88,10 +99,11 @@ class BlockActivity : Activity() {
         /** Main thread only. */
         @SuppressLint("StaticFieldLeak") var current: BlockActivity? = null
 
-        fun intent(context: Context, pkg: String, ended: Boolean) =
+        fun intent(context: Context, pkg: String, ended: Boolean, since: Long) =
             Intent(context, BlockActivity::class.java)
                 .putExtra("pkg", pkg)
                 .putExtra("ended", ended)
+                .putExtra("since", since)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }
