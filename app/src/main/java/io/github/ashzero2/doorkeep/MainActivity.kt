@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
         val context = LocalContext.current
         val prefs = Store.prefs(context)
         val today = s.now.local.toLocalDate()
-        val limits = s.state.limitsOn(today)
+        val limits = s.state.weekLimitsOn(today)
         var setUp by rememberSaveable { mutableStateOf(prefs.getBoolean("setUp", false)) }
         var stack by rememberSaveable {
             mutableStateOf(
@@ -376,6 +376,7 @@ class MainActivity : ComponentActivity() {
                         if (!waits) home()
                     },
                     later = s.state.waitingOn(today)[pkg],
+                    weekends = true,
                     keep = { limits[pkg]?.let { l -> change { changeLimit(pkg, l, it, s.now) } } },
                 )
             "access" ->

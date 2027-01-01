@@ -134,6 +134,50 @@ class RulesTest {
         assertEquals(60_000L, nearly.timeLeft("a", start))
     }
 
+    private val friday = start.copy(local = LocalDateTime.of(2026, 12, 25, 12, 0))
+    private val day = 24 * 3_600_000L
+
+    @Test
+    fun theWeekendHasItsOwnLimit() {
+        val s = State(limits = mapOf("a" to Limit(2, 5, weekend = Limit(0, 60))))
+        fun limitAfter(days: Int) = decide("a", s, friday.plus(days * day))
+        assertEquals(Decision.Pause(0, Limit(2, 5)), limitAfter(0))
+        assertEquals(Decision.Pause(0, Limit(0, 60)), limitAfter(1))
+        assertEquals(Decision.Pause(0, Limit(0, 60)), limitAfter(2))
+        assertEquals(Decision.Pause(0, Limit(2, 5)), limitAfter(3))
+    }
+
+    @Test
+    fun onlyTodaysPartOfTheLimitHasToWait() {
+        val limit = Limit(2, 5, weekend = Limit(3, 5))
+        val looserWeekend = limit.copy(weekend = Limit(9, 5))
+        val looserWeek = limit.copy(opens = 9)
+        val used = State(limits = mapOf("a" to limit))
+        // On Friday a looser weekend starts at once, because it changes nothing today.
+        val onFriday = openApp("a", used, friday)
+        assertEquals(false, mustWait("a", looserWeekend, onFriday, friday))
+        assertEquals(true, mustWait("a", looserWeek, onFriday, friday))
+        // On Saturday it is the other way round.
+        val saturday = friday.plus(day)
+        val onSaturday = openApp("a", used, saturday)
+        assertEquals(true, mustWait("a", looserWeekend, onSaturday, saturday))
+        assertEquals(false, mustWait("a", looserWeek, onSaturday, saturday))
+        // Dropping the weekend limit counts too: 2 opens are fewer than 3, but 9 are more.
+        assertEquals(false, mustWait("a", Limit(2, 5), onSaturday, saturday))
+        assertEquals(true, mustWait("a", Limit(9, 5), onSaturday, saturday))
+        val waiting = changeLimit("a", looserWeekend, onSaturday, saturday)
+        assertEquals(Limit(3, 5), waiting.limitsOn(saturday.local.toLocalDate())["a"])
+        assertEquals(Limit(9, 5), waiting.limitsOn(saturday.plus(day).local.toLocalDate())["a"])
+        assertEquals(Limit(2, 5), waiting.limitsOn(friday.plus(3 * day).local.toLocalDate())["a"])
+    }
+
+    @Test
+    fun savingsCountWeekendsApart() {
+        val average = mapOf("a" to 60 * 60_000L)
+        assertEquals(7 * 30 * 60_000L, savedAWeek(average, Limit(0, 30)))
+        assertEquals(5 * 30 * 60_000L, savedAWeek(average, Limit(0, 30, Limit(0, 90))))
+    }
+
     @Test
     fun appsKeepTheirOwnLimits() {
         val two = State(limits = mapOf("a" to Limit(1, 5), "b" to Limit(3, 10)))

@@ -126,6 +126,15 @@
         <item quantity="other">From tomorrow: %1$d opens, %2$d min each</item>
     </plurals>
     <string name="later_daily">From tomorrow: %1$s a day</string>
+    <plurals name="later_weekend_opens">
+        <item quantity="one">Weekends: %1$d open, %2$d min each</item>
+        <item quantity="other">Weekends: %1$d opens, %2$d min each</item>
+    </plurals>
+    <string name="later_weekend_daily">Weekends: %1$s a day</string>
+    <string name="limit_weekend">Different at weekends</string>
+    <string name="limit_weekend_days">Saturday and Sunday</string>
+    <string name="limit_weekdays">Weekdays</string>
+    <string name="limit_weekends">Weekends</string>
     <string name="limit_remove">Remove limit</string>
     <string name="limit_keep">Keep it</string>
     <string name="remove_title">Remove the limit for %1$s?</string>

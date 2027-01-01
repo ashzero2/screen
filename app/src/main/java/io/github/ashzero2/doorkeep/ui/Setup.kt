@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,7 +85,7 @@ private const val SUGGESTED_DAILY = 30
  * Sets one app's limit, during setup and later. [current] is null when the app has none yet. During
  * setup [name] is null when several apps share the choice, and [average] is their usual daily
  * milliseconds. [waits] says whether a choice would only start tomorrow; null stands for removing
- * the limit.
+ * the limit. [weekends] offers a second limit for them, which setup leaves for later.
  */
 @Composable
 fun LimitScreen(
@@ -96,24 +97,24 @@ fun LimitScreen(
     save: (Limit) -> Unit,
     remove: () -> Unit,
     later: Later? = null,
+    weekends: Boolean = false,
     keep: () -> Unit = {},
 ) {
     var removing by rememberSaveable { mutableStateOf(false) }
-    var daily by rememberSaveable { mutableStateOf(current?.daily == true) }
-    var opens by rememberSaveable {
-        mutableIntStateOf((current?.takeIf { !it.daily } ?: SUGGESTED).opens)
+    var week by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(draft(current)) }
+    var weekend by
+        rememberSaveable(stateSaver = draftSaver) { mutableStateOf(draft(current?.weekend)) }
+    var hasWeekend by rememberSaveable { mutableStateOf(current?.weekend != null) }
+    var atWeekend by rememberSaveable { mutableStateOf(false) }
+    val shown = if (atWeekend) weekend else week
+    fun edit(change: (Draft) -> Draft) {
+        if (atWeekend) weekend = change(weekend) else week = change(week)
     }
-    var minutes by rememberSaveable {
-        mutableIntStateOf((current?.takeIf { !it.daily } ?: SUGGESTED).minutes)
-    }
-    var total by rememberSaveable {
-        mutableIntStateOf(current?.takeIf { it.daily }?.minutes ?: SUGGESTED_DAILY)
-    }
-    // Zero is a box that has been emptied to type a new number.
-    val ready = if (daily) total > 0 else opens > 0 && minutes > 0
+    val daily = shown.daily
+    val ready = week.ready && (!hasWeekend || weekend.ready)
+    // A weekend like any other day needs no limit of its own.
     val choice =
-        if (daily) Limit(0, total.coerceAtLeast(1))
-        else Limit(opens.coerceAtLeast(1), minutes.coerceAtLeast(1))
+        week.limit.let { l -> l.copy(weekend = weekend.limit.takeIf { hasWeekend && it != l }) }
     val changed = choice != current
     Page(
         back,
@@ -144,14 +145,10 @@ fun LimitScreen(
             RemoveDialog(name, waits(null), { removing = false }) {
                 removing = false
                 // Back to the limit in force, so a half-made change isn't saved over the removal.
-                if (current != null) {
-                    daily = current.daily
-                    if (current.daily) total = current.minutes
-                    else {
-                        opens = current.opens
-                        minutes = current.minutes
-                    }
-                }
+                week = draft(current)
+                weekend = draft(current?.weekend)
+                hasWeekend = current?.weekend != null
+                atWeekend = false
                 remove()
             }
         if (later != null) Waiting(laterLabel(later.limit), keep)
@@ -162,46 +159,47 @@ fun LimitScreen(
                 if (isCompact()) MaterialTheme.typography.headlineSmall
                 else MaterialTheme.typography.headlineMedium,
         )
-        Row(
-            Modifier.fillMaxWidth()
-                .padding(top = gap)
-                .background(tint(R.color.surface), RoundedCornerShape(16.dp))
-                .padding(4.dp)
-                .selectableGroup()
-        ) {
-            Choice(!daily, stringResource(R.string.limit_by_opens)) { daily = false }
-            Choice(daily, stringResource(R.string.limit_by_day)) { daily = true }
+        if (hasWeekend)
+            Choices(Modifier.padding(top = gap)) {
+                Choice(!atWeekend, stringResource(R.string.limit_weekdays)) { atWeekend = false }
+                Choice(atWeekend, stringResource(R.string.limit_weekends)) { atWeekend = true }
+            }
+        Choices(Modifier.padding(top = gap)) {
+            Choice(!daily, stringResource(R.string.limit_by_opens)) {
+                edit { it.copy(daily = false) }
+            }
+            Choice(daily, stringResource(R.string.limit_by_day)) { edit { it.copy(daily = true) } }
         }
         Spacer(Modifier.height(gap))
         if (daily)
             Stepper(
-                total,
+                shown.total,
                 stringResource(R.string.minutes_a_day),
                 R.string.fewer_minutes,
                 R.string.more_minutes,
                 MOST_DAILY,
-            ) {
-                total = it(total)
+            ) { next ->
+                edit { it.copy(total = next(it.total)) }
             }
         else {
             Stepper(
-                opens,
-                pluralStringResource(R.plurals.opens_a_day, opens),
+                shown.opens,
+                pluralStringResource(R.plurals.opens_a_day, shown.opens),
                 R.string.fewer_opens,
                 R.string.more_opens,
                 MOST_OPENS,
-            ) {
-                opens = it(opens)
+            ) { next ->
+                edit { it.copy(opens = next(it.opens)) }
             }
             Spacer(Modifier.height(10.dp))
             Stepper(
-                minutes,
-                pluralStringResource(R.plurals.minutes_each, minutes),
+                shown.minutes,
+                pluralStringResource(R.plurals.minutes_each, shown.minutes),
                 R.string.fewer_minutes,
                 R.string.more_minutes,
                 MOST_MINUTES,
-            ) {
-                minutes = it(minutes)
+            ) { next ->
+                edit { it.copy(minutes = next(it.minutes)) }
             }
         }
         // What the choice does to an ordinary day: the part that is left, over the day as it is
@@ -224,11 +222,50 @@ fun LimitScreen(
             }
             when {
                 saved >= 30 -> Soft(stringResource(R.string.limit_saves, duration(saved / 30 * 30)))
-                !daily -> Soft(stringResource(R.string.limit_total, duration(choice.mostMinutes)))
+                !daily ->
+                    Soft(stringResource(R.string.limit_total, duration(shown.limit.mostMinutes)))
             }
         }
+        if (weekends)
+            Group(Modifier.padding(top = gap)) {
+                GroupRow(
+                    R.drawable.ic_calendar,
+                    stringResource(R.string.limit_weekend),
+                    stringResource(R.string.limit_weekend_days),
+                ) {
+                    Toggle(hasWeekend, R.string.limit_weekend) { on ->
+                        // Starts from the weekday limit, which is easier than from nothing.
+                        if (on && current?.weekend == null) weekend = week
+                        hasWeekend = on
+                        atWeekend = on
+                    }
+                }
+            }
     }
 }
+
+/** What is being typed for one part of the week. Zero is a box emptied to type a new number. */
+private data class Draft(val daily: Boolean, val opens: Int, val minutes: Int, val total: Int) {
+    val ready
+        get() = if (daily) total > 0 else opens > 0 && minutes > 0
+
+    val limit
+        get() =
+            if (daily) Limit(0, total.coerceAtLeast(1))
+            else Limit(opens.coerceAtLeast(1), minutes.coerceAtLeast(1))
+}
+
+private fun draft(limit: Limit?): Draft {
+    val byOpens = limit?.takeIf { !it.daily } ?: SUGGESTED
+    val total = limit?.takeIf { it.daily }?.minutes ?: SUGGESTED_DAILY
+    return Draft(limit?.daily == true, byOpens.opens, byOpens.minutes, total)
+}
+
+private val draftSaver =
+    listSaver<Draft, Int>(
+        { listOf(if (it.daily) 1 else 0, it.opens, it.minutes, it.total) },
+        { (daily, opens, minutes, total) -> Draft(daily == 1, opens, minutes, total) },
+    )
 
 @Composable
 private fun RemoveButton(click: () -> Unit) =
@@ -263,12 +300,25 @@ private fun RemoveDialog(name: String, waits: Boolean, close: () -> Unit, remove
     }
 
 @Composable
-private fun laterLabel(limit: Limit?) =
-    when {
+private fun laterLabel(limit: Limit?): String {
+    val weekend =
+        limit?.weekend?.let {
+            " " +
+                if (it.daily) stringResource(R.string.later_weekend_daily, duration(it.minutes))
+                else
+                    pluralStringResource(
+                        R.plurals.later_weekend_opens,
+                        it.opens,
+                        it.opens,
+                        it.minutes,
+                    )
+        }
+    return when {
         limit == null -> stringResource(R.string.row_ends)
         limit.daily -> stringResource(R.string.later_daily, duration(limit.minutes))
         else -> pluralStringResource(R.plurals.later_opens, limit.opens, limit.opens, limit.minutes)
-    }
+    } + weekend.orEmpty()
+}
 
 /** A change that hasn't started yet, with a way to call it off. */
 @Composable
@@ -289,6 +339,18 @@ fun Waiting(text: String, keep: () -> Unit) =
         )
         QuietButton(stringResource(R.string.limit_keep), onClick = keep)
     }
+
+/** A few [Choice]s side by side. */
+@Composable
+private fun Choices(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(tint(R.color.surface), RoundedCornerShape(16.dp))
+            .padding(4.dp)
+            .selectableGroup(),
+        content = content,
+    )
 
 @Composable
 private fun RowScope.Choice(on: Boolean, text: String, pick: () -> Unit) =

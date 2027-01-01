@@ -63,10 +63,10 @@ class StateJsonTest {
     fun fullStateSurvivesSaving() {
         val full =
             State(
-                limits = mapOf("a" to Limit(10, 5), "b" to Limit(0, 1)),
+                limits = mapOf("a" to Limit(10, 5), "b" to Limit(0, 1, weekend = Limit(3, 20))),
                 later =
                     mapOf(
-                        "a" to Later(LocalDate.of(2026, 12, 28), Limit(20, 5)),
+                        "a" to Later(LocalDate.of(2026, 12, 28), Limit(20, 5, Limit(0, 90))),
                         "b" to Later(LocalDate.of(2026, 12, 28), null),
                     ),
                 modes =
@@ -170,7 +170,7 @@ class StateJsonTest {
     fun backupKeepsLimitsAndModesButNotTheDay() {
         val s =
             State(
-                limits = mapOf("a" to Limit(3, 5)),
+                limits = mapOf("a" to Limit(3, 5, weekend = Limit(0, 60))),
                 modes = mapOf(4 to sleep),
                 opensDay = LocalDate.of(2026, 12, 27),
                 opens = mapOf("a" to 2),
@@ -198,6 +198,7 @@ class StateJsonTest {
     fun wrongFilesAreRefused() {
         val bad = State(limits = mapOf("a" to Limit(-1, 5))).toBackup(now)
         val huge = State(limits = mapOf("a" to Limit(50_000, 50_000))).toBackup(now)
+        val hugeWeekend = State(limits = mapOf("a" to Limit(1, 5, Limit(1, 50_000))))
         val hugeId = State(modes = mapOf(Int.MAX_VALUE to sleep.copy(id = Int.MAX_VALUE)))
         val longName = State(modes = mapOf(4 to sleep.copy(name = "x".repeat(101))))
         for (text in
@@ -209,6 +210,7 @@ class StateJsonTest {
                 State().toJson().toString(),
                 bad,
                 huge,
+                hugeWeekend.toBackup(now),
                 hugeId.toBackup(now),
                 longName.toBackup(now),
                 State(message = "x".repeat(81)).toBackup(now),

@@ -42,9 +42,7 @@ fun State.toJson(): JSONObject =
         put(
             "limits",
             JSONObject().also { o ->
-                limits.forEach { (pkg, l) ->
-                    o.put(pkg, JSONObject().put("opens", l.opens).put("minutes", l.minutes))
-                }
+                limits.forEach { (pkg, l) -> o.put(pkg, JSONObject().putLimit(l)) }
             },
         )
         put(
@@ -54,10 +52,7 @@ fun State.toJson(): JSONObject =
                     o.put(
                         pkg,
                         JSONObject().put("from", l.from.toString()).apply {
-                            l.limit?.let {
-                                put("opens", it.opens)
-                                put("minutes", it.minutes)
-                            }
+                            l.limit?.let(::putLimit)
                         },
                     )
                 }
@@ -232,7 +227,7 @@ fun JSONObject.toState(): State {
 /** Only the limits and modes in force. Today's counts and the user's name stay on the phone. */
 fun State.toBackup(now: Now): String =
     State(
-            limits = limitsOn(now.local.toLocalDate()),
+            limits = weekLimitsOn(now.local.toLocalDate()),
             modes = modesAt(now.local),
             wait = wait,
             warn = warn,
@@ -263,7 +258,9 @@ fun readBackup(text: String, never: Set<String>): State {
             s.warn in 0..60 &&
             s.message.length <= MESSAGE_LENGTH &&
             (s.requestWait == 0 || s.requestWait in REQUEST_STEPS) &&
-            s.limits.values.all { it.opens in 0..MOST_OPENS && it.minutes in 1..DAY_MINUTES } &&
+            s.limits.values
+                .flatMap { listOfNotNull(it, it.weekend) }
+                .all { it.opens in 0..MOST_OPENS && it.minutes in 1..DAY_MINUTES } &&
             s.modes.all { (id, m) ->
                 id in 1..MOST_MODE_ID && m.name.isNotBlank() && m.name.length <= MOST_NAME
             }
@@ -309,7 +306,18 @@ private fun JSONArray.strings() = List(length(), ::getString)
 
 private fun JSONObject.deadlines() = toMap { getJSONObject(it).toDeadline() }
 
-private fun JSONObject.toLimit() = Limit(getInt("opens"), getInt("minutes"))
+private fun JSONObject.putLimit(l: Limit): JSONObject =
+    put("opens", l.opens).put("minutes", l.minutes).apply {
+        l.weekend?.let { put("weekend", JSONObject().putLimit(it)) }
+    }
+
+private fun JSONObject.toLimit(): Limit =
+    Limit(
+        getInt("opens"),
+        getInt("minutes"),
+        // A weekend has no weekend of its own, whatever a file says.
+        optJSONObject("weekend")?.let { Limit(it.getInt("opens"), it.getInt("minutes")) },
+    )
 
 private fun Deadline.toJson() =
     JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot).put("length", length)

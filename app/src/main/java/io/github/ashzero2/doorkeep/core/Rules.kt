@@ -48,8 +48,19 @@ private val VISITS = listOf(2, 5)
  */
 fun visits(most: Int): List<Int> = VISITS.filter { it < most } + most
 
-/** [opens] sessions a day of [minutes] each. With no opens, [minutes] is one total for the day. */
-data class Limit(val opens: Int, val minutes: Int) {
+/**
+ * [opens] sessions a day of [minutes] each. With no opens, [minutes] is one total for the day. On
+ * Saturday and Sunday [weekend] takes its place, if there is one.
+ */
+data class Limit(val opens: Int, val minutes: Int, val weekend: Limit? = null) {
+    /** The plain limit for [day]. */
+    fun on(day: LocalDate): Limit =
+        when {
+            weekend == null -> this
+            day.dayOfWeek >= DayOfWeek.SATURDAY -> weekend
+            else -> copy(weekend = null)
+        }
+
     val daily
         get() = opens == 0
 
@@ -58,7 +69,7 @@ data class Limit(val opens: Int, val minutes: Int) {
 
     /**
      * A change between opens and a daily total always counts as more: what was used of the one says
-     * little about the other, so it would start a fresh allowance.
+     * little about the other, so it would start a fresh allowance. Both must be for one day.
      */
     fun allowsMoreThan(other: Limit) =
         daily != other.daily || opens > other.opens || minutes > other.minutes
@@ -196,8 +207,12 @@ data class State(
                 laterModes.isEmpty() &&
                 timed.isEmpty()
 
-    /** The limits in force today, with every change that has come due. */
-    fun limitsOn(today: LocalDate): Map<String, Limit> {
+    /** The plain limits for [today], with every change that has come due. */
+    fun limitsOn(today: LocalDate): Map<String, Limit> =
+        weekLimitsOn(today).mapValues { it.value.on(today) }
+
+    /** The same limits with their weekends, for changing and saving them. */
+    fun weekLimitsOn(today: LocalDate): Map<String, Limit> {
         val due = later.filterValues { it.from <= today }
         return if (due.isEmpty()) limits
         else (limits - due.keys) + due.mapNotNull { (pkg, l) -> l.limit?.let { pkg to it } }
@@ -394,23 +409,25 @@ fun endSession(pkg: String, state: State): State = state.copy(grants = state.gra
 /**
  * True when changing [pkg]'s limit to [to] has to wait until tomorrow. A stricter limit starts at
  * once. A looser one waits if the app was already used today, so a weak moment can't undo the
- * limit, unless the limit is brand new. A null [to] removes the limit.
+ * limit, unless the limit is brand new. Only today's part of the limit matters, so a change to
+ * another day's starts at once. A null [to] removes the limit.
  */
 fun mustWait(pkg: String, to: Limit?, state: State, now: Now): Boolean {
-    val current = state.limitsOn(now.local.toLocalDate())[pkg] ?: return false
+    val today = now.local.toLocalDate()
+    val current = state.limitsOn(today)[pkg] ?: return false
     // A session from before midnight has no opens today, but the app is still in use.
     val used =
         state.opensUsed(pkg, now) > 0 ||
             state.spentOn(pkg, now) > 0 ||
             state.sessionLeft(pkg, current, now) > 0
-    return (to == null || to.allowsMoreThan(current)) &&
+    return (to == null || to.on(today).allowsMoreThan(current)) &&
         used &&
         (state.undo[pkg]?.remaining(now) ?: 0) == 0L
 }
 
 fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
     val today = now.local.toLocalDate()
-    val limits = state.limitsOn(today)
+    val limits = state.weekLimitsOn(today)
     val later = state.waitingOn(today) - pkg
     return when {
         mustWait(pkg, to, state, now) ->
@@ -420,7 +437,7 @@ fun changeLimit(pkg: String, to: Limit?, state: State, now: Now): State {
             state.copy(
                 limits = limits + (pkg to to),
                 later = later,
-                grants = shorten(pkg, to, state, now),
+                grants = shorten(pkg, to.on(today), state, now),
                 undo =
                     if (pkg in limits) state.undo
                     else state.undo + (pkg to Deadline.after(now, UNDO_MINUTES * 60_000L)),
@@ -441,7 +458,10 @@ private fun shorten(pkg: String, to: Limit, state: State, now: Now): Map<String,
  * negative.
  */
 fun savedAWeek(average: Map<String, Long>, limit: Limit): Long =
-    7 * average.values.sumOf { (it - limit.mostMinutes * 60_000L).coerceAtLeast(0) }
+    average.values.sumOf { ms ->
+        fun cut(l: Limit) = (ms - l.mostMinutes * 60_000L).coerceAtLeast(0)
+        5 * cut(limit) + 2 * cut(limit.weekend ?: limit)
+    }
 
 /** Clears yesterday's counts. */
 private fun State.countsFor(today: LocalDate) =
