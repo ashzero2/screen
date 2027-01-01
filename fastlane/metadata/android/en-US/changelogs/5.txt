@@ -1,0 +1,7 @@
+* Write one message to yourself and see it on every door
+* Choose how long to go in: 2 minutes, 5 minutes or all of it
+* Only the time you use counts, so leaving early keeps the rest for later that day
+* Give weekends their own limit
+* See when you last opened an app, or turn that off
+* The door has its own settings page with a preview
+* The door no longer flickers or restarts its countdown

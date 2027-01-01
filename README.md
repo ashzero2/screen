@@ -144,7 +144,7 @@ tools/measure.sh 200
 2. Commit and push that, then tag it `v` plus the version name and push the tag:
 
    ```bash
-   git tag v0.1.3 && git push origin v0.1.3
+   git tag v0.1.4 && git push origin v0.1.4
    ```
 
 GitHub then runs the checks, builds and signs the APK, and publishes it with the changelog as its release
