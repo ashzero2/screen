@@ -209,6 +209,12 @@ class BlockerService : Service() {
         val body =
             when {
                 (state.passes[pkg]?.remaining(now) ?: 0) > 0 -> getString(R.string.time_left_pass)
+                // A shorter visit leaves something for later.
+                limit != null &&
+                    (state.keptFor(pkg, limit, now) > 0 ||
+                        limit.daily &&
+                            limit.minutes * 60_000L - state.spentOn(pkg, now) > left + 1_000) ->
+                    getString(R.string.time_left_asks)
                 limit?.daily == true || opens <= 0 -> getString(R.string.time_left_last)
                 else -> resources.getQuantityString(R.plurals.time_left_opens, opens, opens)
             }

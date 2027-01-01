@@ -28,6 +28,7 @@ or go in for a few minutes.
 ## What it does
 
 - **Daily limits.** Allow a number of opens of a few minutes each, or one total for the day.
+- **Choose how long.** Go in for 2 minutes, 5 minutes or the whole time. A shorter visit keeps the rest for later that day.
 - **The door.** A short wait before each limited app, with your own message on it and when you last opened the app.
 - **A notice before time is up**, so you can finish what you are doing.
 - **Modes.** Close a set of apps on a schedule, for work, study, prayer or sleep.

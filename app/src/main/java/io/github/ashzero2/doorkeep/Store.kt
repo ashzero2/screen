@@ -61,10 +61,10 @@ object Store {
             cached = next
         }
 
-    /** The user chose to open [pkg]: spend one open and start its session. */
-    fun open(context: Context, pkg: String) {
-        update(context) { openApp(pkg, it, now(context)) }
-        EventLog.add(context, "OPENED $pkg")
+    /** The user chose to open [pkg] for [minutes], or for all there is when null. */
+    fun open(context: Context, pkg: String, minutes: Int? = null) {
+        update(context) { openApp(pkg, it, now(context), minutes) }
+        EventLog.add(context, "OPENED $pkg" + minutes?.let { " for $it min" }.orEmpty())
     }
 
     /** The user spent an emergency pass on [pkg]. */

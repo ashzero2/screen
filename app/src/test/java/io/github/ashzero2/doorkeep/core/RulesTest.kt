@@ -84,6 +84,57 @@ class RulesTest {
     }
 
     @Test
+    fun visitsOfferOnlyWhatFits() {
+        assertEquals(listOf(2, 5, 10), visits(10))
+        assertEquals(listOf(2, 5), visits(5))
+        assertEquals(listOf(2, 3), visits(3))
+        assertEquals(listOf(2), visits(2))
+        assertEquals(listOf(1), visits(1))
+    }
+
+    @Test
+    fun aShortVisitKeepsTheRestOfItsOpen() {
+        val limit = Limit(1, 10)
+        val short = openApp("a", State(limits = mapOf("a" to limit)), start, 2)
+        assertEquals(Decision.Allow, decide("a", short, start.plus(119_999)))
+        val then = start.plus(120_000)
+        // The only open is used, but 8 of its minutes are not.
+        assertEquals(Decision.Pause(1, limit, kept = 8), decide("a", short, then))
+        val again = openApp("a", short, then, 5)
+        assertEquals(1, again.opensUsed("a", then))
+        assertEquals(2, again.visitsToday(then))
+        val last = then.plus(300_000)
+        assertEquals(Decision.Pause(1, limit, kept = 3), decide("a", again, last))
+        // No more than what was kept, whatever is asked for.
+        val end = openApp("a", again, last, 60)
+        assertEquals(Decision.Allow, decide("a", end, last.plus(179_999)))
+        assertEquals(Decision.Block(null), decide("a", end, last.plus(180_000)))
+    }
+
+    @Test
+    fun keptMinutesGoAtMidnightAndShrinkWithTheLimit() {
+        val s = openApp("a", State(limits = mapOf("a" to Limit(2, 10))), start, 2)
+        val limit = Limit(2, 10)
+        assertEquals(8, s.keptFor("a", limit, start))
+        assertEquals(0, s.keptFor("a", limit, start.plus(24 * 3_600_000L)))
+        val strict = changeLimit("a", Limit(2, 5), s, start)
+        assertEquals(5, strict.keptFor("a", Limit(2, 5), start))
+        assertEquals(0, s.keptFor("a", Limit(0, 30), start))
+    }
+
+    @Test
+    fun aVisitOnADailyTotalEndsWhenChosen() {
+        val limit = Limit(0, 30)
+        val s = openApp("a", State(limits = mapOf("a" to limit)), start, 5)
+        assertEquals(300_000L, s.timeLeft("a", start))
+        assertEquals(Decision.Allow, decide("a", s, start.plus(299_999)))
+        assertEquals(Decision.Pause(1, limit), decide("a", s, start.plus(300_000)))
+        // The total still wins when less of it is left.
+        val nearly = s.copy(spent = mapOf("a" to 29 * 60_000L))
+        assertEquals(60_000L, nearly.timeLeft("a", start))
+    }
+
+    @Test
     fun appsKeepTheirOwnLimits() {
         val two = State(limits = mapOf("a" to Limit(1, 5), "b" to Limit(3, 10)))
         val s = openApp("a", two, start)

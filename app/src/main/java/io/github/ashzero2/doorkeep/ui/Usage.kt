@@ -60,7 +60,7 @@ fun UsageScreen(
     val context = LocalContext.current
     val limits = state.limitsOn(now.local.toLocalDate())
     val left = state.leftToday(now)
-    val asked = left + state.opensToday(now)
+    val asked = left + state.visitsToday(now)
     // [week] is read once a day, so today's bar comes from the newer list.
     val days =
         week

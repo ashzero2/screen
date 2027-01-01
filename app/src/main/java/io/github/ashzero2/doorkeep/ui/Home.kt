@@ -297,7 +297,9 @@ fun Home(
                             state.opensUsed(pkg, now),
                             limit.opens,
                             limit.minutes,
-                        )
+                        ) +
+                            if (decision.kept == 0) ""
+                            else " " + stringResource(R.string.row_kept, decision.kept)
             }
         val waiting = state.waitingOn(now.local.toLocalDate())[pkg] ?: return status
         return status +

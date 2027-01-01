@@ -13,6 +13,7 @@ import android.graphics.text.LineBreaker
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -30,6 +31,7 @@ import io.github.ashzero2.doorkeep.core.Now
 import io.github.ashzero2.doorkeep.core.PASS_MINUTES
 import io.github.ashzero2.doorkeep.core.State
 import io.github.ashzero2.doorkeep.core.decide
+import io.github.ashzero2.doorkeep.core.visits
 import io.github.ashzero2.doorkeep.ui.MOST_PIECES
 import io.github.ashzero2.doorkeep.ui.keeperHeight
 import io.github.ashzero2.doorkeep.ui.tint
@@ -85,6 +87,9 @@ class BlockView(
         val wait: Int = 0,
         val bar: Bar? = null,
         val message: Pair<String, String>? = null,
+        /** Minutes to choose from instead of the second button, and the words above them. */
+        val visits: List<Int> = emptyList(),
+        val visitsTitle: Int = R.string.visit_open,
     )
 
     private enum class Action {
@@ -115,9 +120,13 @@ class BlockView(
     private var changedAt = 0L
     private var askingForPass = false
     private var openButton: Button? = null
+    private var visitsTitle: TextView? = null
+    private var visitButtons = emptyList<Button>()
     private var heading: TextView? = null
     private val notices = context.getSystemService(NotificationManager::class.java)
     private val wallpaper = state().wallpaper
+    /** Minutes the visit that just ended was to last, or 0. The session itself is soon cleared. */
+    private val visit = if (ended) state().grants[pkg]?.minutes ?: 0 else 0
 
     private val refresh =
         object : Runnable {
@@ -171,6 +180,8 @@ class BlockView(
             shown = words
             changedAt = SystemClock.elapsedRealtime()
             openButton = null
+            visitsTitle = null
+            visitButtons = emptyList()
             removeAllViews()
             addView(layout(words))
         }
@@ -183,6 +194,17 @@ class BlockView(
             if (b.text != label) b.text = label
             b.isEnabled = wait == 0
             b.alpha = if (wait > 0) 0.6f else 1f
+        }
+        visitsTitle?.let { t ->
+            val wait = secondsToWait()
+            val label =
+                if (wait > 0) plural(R.plurals.open_wait, wait, wait)
+                else context.getString(words.visitsTitle)
+            if (t.text != label) t.text = label
+            visitButtons.forEach {
+                it.isEnabled = wait == 0
+                it.alpha = if (wait > 0) 0.6f else 1f
+            }
         }
     }
 
@@ -218,42 +240,58 @@ class BlockView(
             .orEmpty()
 
     private fun pause(d: Decision.Pause, state: State, now: Now): Words {
-        val left = d.limit.opens - d.used
+        val opens = d.limit.opens
         val used =
-            if (d.used == 0) context.getString(R.string.pause_unused)
-            else plural(R.plurals.pause_used, d.used, d.used)
+            if (d.used == 0)
+                context.getString(R.string.pause_unused) +
+                    " " +
+                    plural(R.plurals.pause_left, opens, opens)
+            else plural(R.plurals.pause_used, opens, d.used, opens)
+        val kept = if (d.kept == 0) "" else " " + plural(R.plurals.pause_kept, d.kept, d.kept)
+        val most = if (d.kept > 0) d.kept else d.limit.minutes
         return Words(
             R.drawable.owl_peek,
             context.getString(R.string.pause_title, name),
-            used + " " + plural(R.plurals.pause_left, left, left) + last(state, now),
-            plural(R.plurals.open_for, d.limit.minutes, d.limit.minutes) to Action.OPEN,
+            used + kept + last(state, now),
+            plural(R.plurals.open_for, most, most) to Action.OPEN,
             bar = opensBar(d.used, d.limit),
+            visits = visits(most),
         )
     }
 
     private fun daily(d: Decision.Pause, state: State, now: Now): Words {
         val left = ((d.limit.minutes * 60_000L - state.spentOn(pkg, now) + 59_999) / 60_000).toInt()
+        // Only a visit of a chosen length can end with time still left.
+        val over = visit > 0
         return Words(
-            R.drawable.owl_peek,
-            context.getString(R.string.pause_title, name),
+            if (over) R.drawable.owl_stand else R.drawable.owl_peek,
+            if (over) plural(R.plurals.time_up_title, visit, visit)
+            else context.getString(R.string.pause_title, name),
             context.getString(
                 R.string.daily_left,
                 durationText(context, left),
                 durationText(context, d.limit.minutes),
-            ) + last(state, now),
+            ) + if (over) "" else last(state, now),
             context.getString(R.string.open_app, name) to Action.OPEN,
             bar = Bar(state.spentOn(pkg, now) / (d.limit.minutes * 60_000f)),
+            visits = visits(left),
+            visitsTitle = if (over) R.string.visit_stay else R.string.visit_open,
         )
     }
 
     private fun timeUp(d: Decision.Pause): Words {
         val left = d.limit.opens - d.used
+        val length = if (visit > 0) visit else d.limit.minutes
+        val most = if (d.kept > 0) d.kept else d.limit.minutes
         return Words(
             R.drawable.owl_stand,
-            plural(R.plurals.time_up_title, d.limit.minutes, d.limit.minutes),
-            plural(R.plurals.time_up_body, left, left, name),
-            plural(R.plurals.stay_for, d.limit.minutes, d.limit.minutes) to Action.OPEN,
+            plural(R.plurals.time_up_title, length, length),
+            if (d.kept > 0) plural(R.plurals.time_up_kept, d.kept, d.kept)
+            else plural(R.plurals.time_up_body, left, left, name),
+            plural(R.plurals.stay_for, most, most) to Action.OPEN,
             bar = opensBar(d.used, d.limit),
+            visits = visits(most),
+            visitsTitle = R.string.visit_stay,
         )
     }
 
@@ -344,13 +382,13 @@ class BlockView(
         return context.getString(R.string.request_countdown, seconds / 60, seconds % 60)
     }
 
-    private fun act(action: Action) {
+    private fun act(action: Action, minutes: Int? = null) {
         // The door can appear, or change, under a finger that was busy. Don't let that tap spend
         // anything.
         val since = SystemClock.elapsedRealtime() - maxOf(shownAt, changedAt)
         if (since <= STRAY_TAP_MS) return
         when (action) {
-            Action.OPEN -> Store.open(context, pkg)
+            Action.OPEN -> Store.open(context, pkg, minutes)
             Action.USE_PASS -> Store.pass(context, pkg)
             Action.OPEN_REQUESTED -> Store.openRequested(context, pkg)
             Action.OFFER_PASS -> askingForPass = true
@@ -372,7 +410,8 @@ class BlockView(
         // About 28 letters fit on a line.
         val messageHeight = w.message?.let { (_, words) -> 65 + 25 * (1 + words.length / 28) } ?: 0
         val barHeight = if (w.bar == null) 0 else if (w.bar.ends == null) 30 else 52
-        val artHeight = keeperHeight(config, barHeight + messageHeight)
+        val artHeight =
+            keeperHeight(config, barHeight + messageHeight + if (w.visits.size > 1) 32 else 0)
         val roomy = artHeight > 180
         val sideways = config.screenHeightDp < 480
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -457,8 +496,12 @@ class BlockView(
                     } else onLeave()
                 }
             val other =
-                w.other?.let { (label, action) -> button(label, filled = false) { act(action) } }
-            if (w.wait > 0) openButton = other
+                if (w.visits.size > 1) visitChoices(w)
+                else
+                    w.other?.let { (label, action) ->
+                        button(label, filled = false) { act(action) }
+                    }
+            if (w.wait > 0) openButton = other as? Button
             addView(
                 LinearLayout(context).apply {
                     orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -478,6 +521,50 @@ class BlockView(
             )
         }
     }
+
+    /** A button for each length of visit, side by side under their title. */
+    private fun visitChoices(w: Words) =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val title =
+                text(
+                    context.getString(w.visitsTitle),
+                    17f,
+                    R.color.ink,
+                    R.font.atkinson_hyperlegible_next,
+                    600,
+                )
+            title.gravity = Gravity.CENTER
+            addView(title, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            visitsTitle = title
+            visitButtons =
+                w.visits.map { minutes ->
+                    button(durationText(context, minutes), filled = false) {
+                            // All of a daily total has no end to count down to.
+                            act(Action.OPEN, minutes.takeIf { it != w.visits.last() })
+                        }
+                        .apply {
+                            setPadding(dp(4), 0, dp(4), 0)
+                            contentDescription =
+                                context.getString(w.visitsTitle) +
+                                    " " +
+                                    plural(R.plurals.minutes, minutes, minutes)
+                        }
+                }
+            addView(
+                LinearLayout(context).apply {
+                    visitButtons.forEachIndexed { i, b ->
+                        addView(
+                            b,
+                            LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply {
+                                if (i > 0) marginStart = dp(8)
+                            },
+                        )
+                    }
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) },
+            )
+        }
 
     private fun text(value: String, size: Float, color: Int, font: Int, weight: Int) =
         TextView(context).apply {

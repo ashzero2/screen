@@ -94,8 +94,10 @@ class StateJsonTest {
                 grants =
                     mapOf(
                         "a" to Grant(Deadline(1, 2, 3), daily = false),
-                        "b" to Grant(Deadline(4, 5, 6), daily = true),
+                        "b" to Grant(Deadline(4, 5, 6), daily = true, minutes = 2),
                     ),
+                kept = mapOf("a" to 8),
+                returns = 3,
                 passesUsed = 1,
                 request = Request("a", Deadline(1, 2, 3), Deadline(7, 8, 9)),
                 requestsUsed = 2,

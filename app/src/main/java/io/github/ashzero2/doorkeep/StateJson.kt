@@ -94,9 +94,13 @@ fun State.toJson(): JSONObject =
         put(
             "grants",
             JSONObject().also { o ->
-                grants.forEach { (pkg, g) -> o.put(pkg, g.until.toJson().put("daily", g.daily)) }
+                grants.forEach { (pkg, g) ->
+                    o.put(pkg, g.until.toJson().put("daily", g.daily).put("minutes", g.minutes))
+                }
             },
         )
+        put("kept", JSONObject(kept))
+        put("returns", returns)
         put("passesUsed", passesUsed)
         request?.let {
             put(
@@ -185,9 +189,15 @@ fun JSONObject.toState(): State {
                     val saved = o.getJSONObject(k)
                     // Older versions didn't save the kind of session, so go by the app's limit.
                     val byLimit = getJSONObject("limits").optJSONObject(k)?.toLimit()?.daily == true
-                    Grant(saved.toDeadline(), saved.optBoolean("daily", byLimit))
+                    Grant(
+                        saved.toDeadline(),
+                        saved.optBoolean("daily", byLimit),
+                        saved.optInt("minutes"),
+                    )
                 }
             },
+        kept = optJSONObject("kept")?.let { o -> o.toMap(o::getInt) }.orEmpty(),
+        returns = optInt("returns"),
         passesUsed = optInt("passesUsed"),
         request =
             optJSONObject("request")?.let {

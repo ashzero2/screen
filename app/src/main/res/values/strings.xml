@@ -7,9 +7,15 @@
     <string name="pause_title">Open %1$s?</string>
     <string name="pause_unused">You haven’t opened it today.</string>
     <plurals name="pause_used">
-        <item quantity="one">You have opened it once today.</item>
-        <item quantity="other">You have opened it %d times today.</item>
+        <item quantity="one">You’ve used %1$d of %2$d open today.</item>
+        <item quantity="other">You’ve used %1$d of %2$d opens today.</item>
     </plurals>
+    <plurals name="pause_kept">
+        <item quantity="one">You still have %d minute of the last one.</item>
+        <item quantity="other">You still have %d minutes of the last one.</item>
+    </plurals>
+    <string name="visit_open">Open for</string>
+    <string name="visit_stay">Stay for</string>
     <plurals name="pause_left">
         <item quantity="one">One open is left.</item>
         <item quantity="other">%d opens are left.</item>
@@ -25,6 +31,10 @@
     <plurals name="time_up_body">
         <item quantity="one">You have one open of %2$s left today. Staying uses it.</item>
         <item quantity="other">You have %1$d opens of %2$s left today. Staying uses one.</item>
+    </plurals>
+    <plurals name="time_up_kept">
+        <item quantity="one">You still have %d minute of this open. Staying uses it.</item>
+        <item quantity="other">You still have %d minutes of this open. Staying uses those.</item>
     </plurals>
     <plurals name="stay_for">
         <item quantity="one">Stay %d more minute</item>
@@ -165,6 +175,7 @@
         <item quantity="one">%1$d of %2$d open used, %3$d min each.</item>
         <item quantity="other">%1$d of %2$d opens used, %3$d min each.</item>
     </plurals>
+    <string name="row_kept">%1$d min kept.</string>
     <string name="row_changes">New limit starts tomorrow.</string>
     <string name="row_ends">Limit ends tonight.</string>
 
@@ -412,6 +423,7 @@
         <item quantity="other">%1$d minutes left on %2$s</item>
     </plurals>
     <string name="time_left_pass">Then it closes again.</string>
+    <string name="time_left_asks">Then the door asks again.</string>
     <string name="time_left_last">Then it closes until midnight.</string>
     <plurals name="time_left_opens">
         <item quantity="one">Then the door asks again. You have %d open left.</item>
